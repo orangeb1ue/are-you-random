@@ -10,7 +10,7 @@ Implements four high-value empirical investigations requested after Stage S8:
            repeated test-only shuffling (R=10), re-training from scratch on time-shuffled (R=5) and IID uniform (R=5) data,
            and regime-stratified decomposition (Own-Only vs Own+Outcome vs Full) across L1/L2, L3, L4, and Human-vs-Human Dyads.
   4. S9-4: Critical Re-Examination of Behavioral Regime Shifts ("Aha! Moment") via Round-Matched
-           Difference-in-Differences (DiD, 1,000 matched resamples) and external post-experiment survey validation.
+           Difference-in-Differences (DiD, exact round matching with player bootstrap) and external post-experiment survey validation.
 """
 
 from __future__ import annotations
@@ -121,12 +121,66 @@ def _corr_boot_perm(x: np.ndarray, y: np.ndarray, n_boot: int = 3000, n_perm: in
     }
 
 
+def matched_did(trials: pd.DataFrame, changepoints: pd.DataFrame, seed: int, n_bootstrap: int = 2000) -> dict:
+    """Average each shifted player's contrast over every control at the same round.
+
+    Resampling whole players on both axes preserves repeated use of controls and
+    resamples the empirical shift-time distribution with the shift cohort.
+    """
+    groups = dict(list(trials.groupby("player_id")))
+    shifts = changepoints.loc[changepoints["is_aha_player"]].sort_values("player_id")
+    controls = sorted(changepoints.loc[~changepoints["is_aha_player"], "player_id"])
+    if not len(shifts) or not controls or not changepoints["player_id"].is_unique:
+        raise ValueError("Need two non-empty groups with one record per player")
+    taus = shifts["tau_round"].to_numpy(dtype=int)
+    names = ("acc_jump", "rt_pre_post_diff", "rt_peak_rise", "rt_peak_drop")
+
+    def contrasts(pid, centers):
+        group = groups[pid]
+        rel = group["round_index"].to_numpy()[None, :] - centers[:, None]
+
+        def average(col, lo, hi):
+            values = group[col].to_numpy(dtype=float)
+            mask = (rel >= lo) & (rel <= hi) & np.isfinite(values)
+            if not mask.any(axis=1).all():
+                raise ValueError(f"No observations in {col} window [{lo}, {hi}]")
+            return np.where(mask, values, 0.0).sum(axis=1) / mask.sum(axis=1)
+
+        peak = average("log_rt_c", -4, 4)
+        return np.column_stack([
+            average("ml_correct", 5, 25) - average("ml_correct", -25, -5),
+            average("log_rt_c", 5, 25) - average("log_rt_c", -25, -5),
+            peak - average("log_rt_c", -30, -15),
+            average("log_rt_c", 15, 30) - peak,
+        ])
+
+    shifted = np.vstack([contrasts(pid, np.array([t])) for pid, t in zip(shifts.player_id, taus)])
+    matched = np.stack([contrasts(pid, taus) for pid in controls])
+    differences = shifted[None, :, :] - matched
+    rng = np.random.default_rng(seed)
+    draws = np.empty((n_bootstrap, len(names)))
+    for i in range(n_bootstrap):
+        rows = rng.integers(len(controls), size=len(controls))
+        cols = rng.integers(len(taus), size=len(taus))
+        draws[i] = differences[np.ix_(rows, cols)].mean(axis=(0, 1))
+    lo, hi = np.quantile(draws, [0.025, 0.975], axis=0)
+    return {
+        name: {
+            "shift_mean": float(shifted[:, j].mean()),
+            "matched_ctrl_mean": float(matched[:, :, j].mean()),
+            "did_shift_minus_ctrl": float(differences[:, :, j].mean()),
+            "ci95_lo": float(lo[j]), "ci95_hi": float(hi[j]),
+        }
+        for j, name in enumerate(names)
+    }
+
+
 def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--part", choices=["loso", "rest", "all"], default="all")
-    parser.add_argument("--loso-range", type=str, default="0:7", help="Fold slice start:end (default 0:7); cached folds are reused automatically.")
+    parser.add_argument("--loso-range", type=str, default="0:7", help="Fold slice start:end (default 0:7); only explicit partial slices reuse cached folds.")
     args = parser.parse_args()
 
     with open(ROOT / "configs/experiment_config.yaml", "r", encoding="utf-8") as f:
@@ -200,7 +254,7 @@ def main() -> None:
             npz_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.npz"
             meta_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.json"
 
-            if npz_p.exists() and meta_p.exists():
+            if args.loso_range != "0:7" and npz_p.exists() and meta_p.exists():
                 z_c = np.load(npz_p)
                 loso_oof_lgb[te_m.values] = z_c["lgb"]
                 loso_oof_lr[te_m.values] = z_c["lr"]
@@ -737,129 +791,25 @@ def main() -> None:
     # S9-4: CRITICAL RE-EXAMINATION OF BEHAVIORAL REGIME SHIFTS (MATCHED DiD)
     # =========================================================================
     print("\n=== [S9-4] Behavioral Regime Shifts: Round-Matched DiD & External Survey Validation ===")
-    oof_npz = np.load(preds_dir / "s4_all183_oof_lgbm_z3.npz", allow_pickle=True)
-    oof_df = pd.DataFrame(
-        {
-            "player_id": oof_npz["player_id"],
-            "round_index": oof_npz["round_index"],
-            "human_move": oof_npz["y_true"],
-            "ml_correct": (normalize_probs(oof_npz["probs"]).argmax(axis=1) == oof_npz["y_true"]).astype(float),
-        }
-    )
-    full_t = trials[["player_id", "round_index", "outcome", "player_rt"]].merge(oof_df, on=["player_id", "round_index"], how="inner")
-    # Center log-RT per player
-    full_t["log_rt"] = np.log1p(np.clip(full_t["player_rt"].values.astype(float), 50.0, 15000.0))
+    with np.load(preds_dir / "s4_nested_oof.npz") as oof:
+        oof_df = pd.DataFrame({
+            "player_id": oof["player_id"], "round_index": oof["round_index"],
+            "ml_correct": (oof["probs"].argmax(axis=1) == oof["y_true"]).astype(float),
+        })
+    full_t = trials[["player_id", "round_index", "player_rt"]].merge(
+        oof_df, on=["player_id", "round_index"], how="inner", validate="one_to_one")
+    if len(full_t) != len(oof_df):
+        raise ValueError("Nested predictions and trial keys do not match")
+    full_t["log_rt"] = np.log1p(full_t["player_rt"].clip(50, 15000))
     full_t["log_rt_c"] = full_t["log_rt"] - full_t.groupby("player_id")["log_rt"].transform("median")
+    n_bootstrap = cfg["evaluation"]["bootstrap_resamples"]
+    did_results = matched_did(full_t, s5_aha_cp, seed + 555, n_bootstrap)
+    shift = s5_aha_cp["is_aha_player"]
+    for name, row in did_results.items():
+        print(f"  [DiD] {name}: {row['did_shift_minus_ctrl']:+.4f} "
+              f"95% CI [{row['ci95_lo']:+.4f}, {row['ci95_hi']:+.4f}]")
 
-    shift_pids = set(s5_aha_cp.loc[s5_aha_cp["is_aha_player"], "player_id"])
-    ctrl_pids = sorted(set(s5_aha_cp.loc[~s5_aha_cp["is_aha_player"], "player_id"]))
-    tau_emp = s5_aha_cp.loc[s5_aha_cp["is_aha_player"], "tau_round"].values.astype(int)
-
-    # Compute exact metrics for the Shift cohort across key windows
-    def window_means(df_sub: pd.DataFrame, tau_map: dict) -> pd.DataFrame:
-        rows = []
-        for pid, grp in df_sub.groupby("player_id"):
-            tau = tau_map[pid]
-            rel = grp["round_index"].values - tau
-            def wm(lo, hi, col):
-                m = (rel >= lo) & (rel <= hi)
-                return float(grp.loc[m, col].mean()) if m.any() else np.nan
-            rows.append(
-                {
-                    "player_id": pid,
-                    "acc_pre": wm(-25, -5, "ml_correct"),
-                    "acc_post": wm(5, 25, "ml_correct"),
-                    "rt_far_pre": wm(-30, -15, "log_rt_c"),
-                    "rt_pre": wm(-25, -5, "log_rt_c"),
-                    "rt_peak": wm(-4, 4, "log_rt_c"),
-                    "rt_post": wm(5, 25, "log_rt_c"),
-                    "rt_far_post": wm(15, 30, "log_rt_c"),
-                    "ms_peak": wm(-4, 4, "player_rt"),
-                    "ms_far_post": wm(15, 30, "player_rt"),
-                }
-            )
-        wdf = pd.DataFrame(rows)
-        wdf["acc_jump"] = wdf["acc_post"] - wdf["acc_pre"]
-        wdf["rt_pre_post_diff"] = wdf["rt_post"] - wdf["rt_pre"]
-        wdf["rt_peak_rise"] = wdf["rt_peak"] - wdf["rt_far_pre"]
-        wdf["rt_peak_drop"] = wdf["rt_far_post"] - wdf["rt_peak"]
-        return wdf
-
-    shift_tau_map = dict(zip(s5_aha_cp.loc[s5_aha_cp["is_aha_player"], "player_id"], tau_emp))
-    shift_w = window_means(full_t[full_t["player_id"].isin(shift_pids)], shift_tau_map)
-
-    # Round-Matched Pseudo-Changepoint Resampling among 117 Non-Shift Controls (500 matched draws)
-    ctrl_df_t = full_t[full_t["player_id"].isin(ctrl_pids)]
-    rng_did = np.random.default_rng(seed + 555)
-    # Pre-index ctrl_df_t per player for blazing speed
-    ctrl_arrays = {}
-    for pid, grp in ctrl_df_t.groupby("player_id"):
-        ctrl_arrays[pid] = (
-            grp["round_index"].values,
-            grp["ml_correct"].values,
-            grp["log_rt_c"].values,
-        )
-
-    n_draws = 500
-    ctrl_acc_jump = np.empty(n_draws)
-    ctrl_rt_pre_post = np.empty(n_draws)
-    ctrl_rt_peak_rise = np.empty(n_draws)
-    ctrl_rt_peak_drop = np.empty(n_draws)
-
-    for d_i in range(n_draws):
-        taus = rng_did.choice(tau_emp, size=len(ctrl_pids), replace=True)
-        aj, rpp, rpr, rpd = [], [], [], []
-        for pid, tau in zip(ctrl_pids, taus):
-            r, ac, rt = ctrl_arrays[pid]
-            rel = r - tau
-            m_pre = (rel >= -25) & (rel <= -5)
-            m_post = (rel >= 5) & (rel <= 25)
-            m_fpre = (rel >= -30) & (rel <= -15)
-            m_pk = (rel >= -4) & (rel <= 4)
-            m_fpost = (rel >= 15) & (rel <= 30)
-            if m_pre.any() and m_post.any():
-                aj.append(ac[m_post].mean() - ac[m_pre].mean())
-                rpp.append(rt[m_post].mean() - rt[m_pre].mean())
-            if m_fpre.any() and m_pk.any() and m_fpost.any():
-                rpr.append(rt[m_pk].mean() - rt[m_fpre].mean())
-                rpd.append(rt[m_fpost].mean() - rt[m_pk].mean())
-        ctrl_acc_jump[d_i] = np.mean(aj)
-        ctrl_rt_pre_post[d_i] = np.mean(rpp)
-        ctrl_rt_peak_rise[d_i] = np.mean(rpr)
-        ctrl_rt_peak_drop[d_i] = np.mean(rpd)
-
-    # Also compute single fixed-seed per-player matched control distribution for Welch/Mann-Whitney DiD p-value
-    fixed_taus = dict(zip(ctrl_pids, np.random.default_rng(seed + 777).choice(tau_emp, size=len(ctrl_pids), replace=True)))
-    ctrl_w = window_means(ctrl_df_t, fixed_taus)
-
-    did_results = {}
-    for col, ctrl_mc in [
-        ("acc_jump", ctrl_acc_jump),
-        ("rt_pre_post_diff", ctrl_rt_pre_post),
-        ("rt_peak_rise", ctrl_rt_peak_rise),
-        ("rt_peak_drop", ctrl_rt_peak_drop),
-    ]:
-        s_vals = shift_w[col].dropna().values
-        c_vals = ctrl_w[col].dropna().values
-        s_mean = float(s_vals.mean())
-        c_mean = float(np.mean(ctrl_mc))
-        did_est = s_mean - c_mean
-        # Bootstrap CI for DiD using fixed matched control players
-        mw_u, mw_p = stats.mannwhitneyu(s_vals, c_vals, alternative="two-sided")
-        t_s, t_p = stats.ttest_ind(s_vals, c_vals, equal_var=False)
-        did_results[col] = {
-            "shift_mean": s_mean,
-            "matched_ctrl_mc_mean": c_mean,
-            "did_shift_minus_ctrl": did_est,
-            "welch_t_p": float(t_p),
-            "mannwhitney_p": float(mw_p),
-        }
-        print(
-            f"  [DiD] {col:18s}: Shift={s_mean:+.4f} vs MatchedCtrl={c_mean:+.4f} | "
-            f"DiD={did_est:+.4f} (Welch p={t_p:.4e}, MW p={mw_p:.4e})"
-        )
-
-    # External post-experiment survey validation (Shift vs Non-Shift)
+    # Survey ratings are separate, unpaired group comparisons.
     surv_cmp = s5_aha_cp[["player_id", "is_aha_player", "tau_round", "win_jump"]].merge(
         player_meta[["player_id", "survey_q0", "survey_q1", "survey_q2", "survey_q3", "survey_q4"]],
         on="player_id",
@@ -904,9 +854,12 @@ def main() -> None:
                 },
             },
             "behavioral_regime_shift_did": {
-                "n_shift": int(len(shift_pids)),
-                "n_ctrl": int(len(ctrl_pids)),
-                "median_tau": float(np.median(tau_emp)),
+                "n_shift": int(shift.sum()),
+                "n_ctrl": int((~shift).sum()),
+                "median_tau": float(s5_aha_cp.loc[shift, "tau_round"].median()),
+                "matching": "all_control_by_shift_pairs",
+                "prediction_source": "s4_nested_oof",
+                "bootstrap_resamples": n_bootstrap,
                 "did_tests": did_results,
                 "survey_validation": survey_did,
             },

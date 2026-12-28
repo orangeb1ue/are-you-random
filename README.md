@@ -5,6 +5,8 @@
 
 [中文文档 (简体中文)](README.zh-CN.md) · [Core Results](#core-results-protocols-strictly-separated) · [Reproduce Research](#reproducing-the-research) · [Run Local Full Arena](#running-the-local-full-python-arena) · [MIT License](LICENSE)
 
+[Download the Player A demo](https://github.com/orangeb1ue/are-you-random/releases/download/v1.0.1/player-a.html) and open `player-a.html` in your browser. Guess the 21st move in this offline, Chinese-language example. Live AI matches require the local Arena below.
+
 ![are-you-random Local Full Python AI Arena (English UI)](figures/arena_preview_en.png)
 
 ---
@@ -18,7 +20,7 @@ Humans struggle to generate independent random sequences even when their margina
 | **Runtime** | Reproducible Python S1–S9 scripts (`src/`, `experiments/`, `scripts/`) | Local Flask server (`arena/server.py`, English & Chinese UI, keys `1/2/3` or optional webcam) |
 | **Models** | 35 benchmark models: Markov, 243/252-d GBDTs, ResMLP, Causal-GRU/LSTM/Transformer, 6-model calibrated ensemble, Fixed-Share | 5 full pretrained models (LightGBM-Z₃, XGBoost-Z₃, ResMLP-Z₃, dual Causal-GRU) + live personal LightGBM fine-tuning + 6-expert Fixed-Share |
 | **Data & Split** | Player-grouped `109 / 37 / 37` (`hm_rps_public`, 54,600 eval rounds) & dyad-grouped 53 pairs (`rps-dyads`, 31,669 rounds); scored `t >= 2` | Combined 289 humans (`82/18` player/dyad-grouped split); 5 interactive modes scored from Round 1 |
-| **Scope** | Offline passive replay (upper bound on first-contact predictability) | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
+| **Scope** | Next-move prediction on recorded games | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
 
 > **Important boundary**: Offline replay accuracy (`73.45%` / `49.12%`) is NOT live adversarial win rate. Live humans counter-adapt when predicted, and expected-net-score decision making (`+1` win / `0` tie / `-1` loss) can rationally play a move that predicts accurately yet ties (e.g., at `P(R,P,S) = [24%, 37%, 39%]`, Scissors yields highest EV `+0.13` vs. Rock `+0.02`).
 
@@ -39,7 +41,8 @@ All numbers below are synchronized directly from audited aggregate files under [
 | Primary Test (37 unseen players) | **6-Model Calibrated Ensemble** | 11,033 | **73.45%** | **0.5963** | **Primary result**: `8,104 / 11,033`, `ECE 0.0174 → 0.0059` |
 | Primary Test (37 unseen players) | Online Fixed-Share Meta (extension) | 11,033 | 73.70% | 0.5977 | `8,131 / 11,033`; paired test vs Ensemble `p = 0.707` (n.s.) |
 | Order-Shuffled Retrain (5× mean) | LightGBM-Z₃ (same counts, shuffled) | 11,033 | 38.54% | 1.0633 | Same single model retrained from scratch; IID retrain = `33.61%` |
-| Unseen Bot Strategy (7-fold LOSO) | LightGBM-Z₃ (inner-Val ES) | 54,600 | 70.61% | 0.6448 | Separate protocol; only `−0.64 pp` vs. All-183 5-fold OOF (`71.25%`) |
+| Across players (183, 5 folds) | LightGBM-Z₃ (inner selection and stopping) | 54,600 | 71.16% | 0.6360 | Player-level 95% CI 68.78%–73.52%. Historical fixed-parameter estimate 71.25% |
+| Unseen Bot Strategy (7-fold LOSO) | LightGBM-Z₃ (inner validation) | 54,600 | 70.61% | 0.6448 | 0.55 pp below the nested player estimate |
 | Human-vs-Human Zero-Shot (53 dyads) | Player Online Frequency / Online VMM | 31,669 | 35.99% / 47.30% | 1.1007 / 1.0338 | External dataset `rps-dyads` (106 humans) |
 | Human-vs-Human Zero-Shot (53 dyads) | **LightGBM-Z₃ (Zero-Shot)** | 31,669 | **49.12%** | **1.0068** | Trained only on bot data (`+13.13 pp` over personal frequency) |
 | Human-vs-Human 5-Fold CV (53 dyads) | LightGBM-Z₃ (In-Domain CV) | 31,669 | 49.34% | 1.0078 | Separate dyad-grouped CV protocol (not claimed statistically equivalent) |
@@ -84,10 +87,13 @@ python scripts/reproduce.py --mode full --resume
 python scripts/verify_results.py --mode full
 ```
 
-Run automated unit tests (zero external data required):
+`--resume` checks code, arguments, environment and output hashes. Switching from `main` to `full` can reuse compatible S1 and S2 runs. S3 runs a fresh search and downstream stages rerun. Search results can differ slightly from the reference table.
+
+With both research and Arena dependencies installed, run the tests without datasets or weights.
 
 ```bash
-pytest tests/test_research_pipeline.py -v
+python -m pip install pytest
+python -m pytest -q
 ```
 
 ---
@@ -111,7 +117,9 @@ python arena/server.py --host 127.0.0.1 --port 8765
 # Open http://127.0.0.1:8765/?lang=en  (or ?mode=classroom&lang=en)
 ```
 
-On Windows PowerShell you can also launch with `.\start_arena.ps1 -Port 8765`. Optional webcam hand-gesture recognition (Apache-2.0 MediaPipe WASM) is fetched only on demand via `python scripts/fetch_vision_assets.py`.
+On Windows PowerShell you can also launch with `.\start_arena.ps1 -Port 8765`. Optional webcam hand-gesture recognition (Apache-2.0 MediaPipe WASM) is fetched only on demand via `python scripts/fetch_vision_assets.py`. For server-side detection, also run `python -m pip install ".[vision]"`. Keyboard and mouse play work without the vision packages.
+
+Peeking marks the current round as revealed even if you turn Peek off or switch models before playing. Match outcomes include all rounds. Model rankings and blind scores include only unrevealed rounds.
 
 ---
 

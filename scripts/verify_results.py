@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,10 @@ def check_reference_integrity() -> list[dict]:
         "s2_baseline_and_default_ml.csv",
         "s3_tuned_ml_and_dl.csv",
         "s4_dyads_external_validation.csv",
+        "s4_nested_oof_folds.csv",
+        "s9_loso_meta.json",
+        "s4_summary_meta.json",
+        "s9_deepening_summary.json",
         "s5_innovations_summary.json",
         "s9_strengthened_controls_summary.csv",
         "s9_generalization_hierarchy.csv",
@@ -71,10 +76,14 @@ def check_reference_integrity() -> list[dict]:
     })
 
     if not missing:
+        nested = read_json(REF_DIR, "s4_summary_meta.json")["nested_oof"]
+        did = read_json(REF_DIR, "s9_deepening_summary.json")["behavioral_regime_shift_did"]
         s1 = json.loads((REF_DIR / "s1_data_audit_and_features.json").read_text(encoding="utf-8"))
         s3 = pd.read_csv(REF_DIR / "s3_tuned_ml_and_dl.csv").set_index("model")
         s4_dyad = pd.read_csv(REF_DIR / "s4_dyads_external_validation.csv").set_index(["model", "scope"])
         anchors = [
+            ("ref_nested_oof", nested["accuracy"], 0.7116117216117216, 1e-9),
+            ("ref_did_shift", did["did_tests"]["acc_jump"]["did_shift_minus_ctrl"], 0.30852742108762066, 1e-9),
             ("ref_primary_players", s1["audit_primary"]["clean_games"], 183, 0),
             ("ref_primary_eval_rounds", s1["audit_primary"]["valid_trials_round_ge_2"], 54600, 0),
             ("ref_ensemble_test_acc", round(float(s3.loc["Multi-Family Ensemble (Z3+TempCal)", "test_acc"]), 5), 0.73452, 1e-5),
@@ -86,6 +95,190 @@ def check_reference_integrity() -> list[dict]:
     return checks
 
 
+def require(condition, detail):
+    if not condition:
+        raise ValueError(detail)
+
+
+def read_json(directory, name):
+    return json.loads((directory / name).read_text(encoding="utf-8"))
+
+
+def probabilities(archive, key, count):
+    p = archive[key]
+    require(p.shape == (count, 3) and np.issubdtype(p.dtype, np.floating), f"{key}: invalid shape or dtype")
+    require(np.isfinite(p).all() and (p >= 0).all() and (p <= 1).all()
+            and np.allclose(p.sum(axis=1), 1, atol=1e-6, rtol=0), f"{key}: invalid probabilities")
+    return p.astype(float)
+
+
+def evaluation_rows():
+    proc = ROOT / "data/processed"
+    frame = pd.read_parquet(proc / "primary_features_w10.parquet",
+                            columns=["player_id", "round_index", "is_valid_target", "human_move"])
+    splits = pd.read_csv(proc / "primary_splits.csv")
+    require(splits.split.value_counts().to_dict() == {"train": 109, "val": 37, "test": 37}, "Primary split counts")
+    df = frame.merge(splits[["player_id", "split"]], on="player_id", how="left", validate="many_to_one")
+    require(df.split.notna().all(), "Unassigned players")
+    rows = df.loc[(df.round_index >= 2) & df.is_valid_target]
+    require(len(rows) == 54600 and not rows.duplicated(["player_id", "round_index"]).any(), "Invalid trial keys")
+    return rows
+
+
+def verify_predictions(stage, table):
+    df = evaluation_rows()
+    for part, count in [("val", 11046), ("test", 11033)]:
+        y = df.loc[df.split == part, "human_move"].to_numpy(int)
+        require(len(y) == count, f"Wrong {part} sample size")
+        if part == "test":
+            require(np.bincount(y).tolist() == [3351, 3759, 3923], "Wrong test class counts")
+        with np.load(RUN_DIR / "preds" / f"{stage}_{part}_probs.npz") as z:
+            for name, row in table.iterrows():
+                key = name.replace(" ", "_").replace("(", "").replace(")", "").replace("/", "_")
+                if stage == "s3":
+                    key = key.replace("+", "plus")
+                p = probabilities(z, key, count)
+                if name == "Uniform Random":
+                    require(np.allclose(p, 1/3), "Uniform baseline is not uniform")
+                    continue
+                p = np.clip(p, 1e-6, 1 - 1e-6)
+                p /= p.sum(axis=1, keepdims=True)
+                ll = -np.log(p[np.arange(count), y]).mean()
+                acc = (p.argmax(axis=1) == y).mean()
+                # Float32 serialization can create ties. Preserve exact ensemble checks.
+                tol = 1e-9 if name.endswith("(Z3+TempCal)") else 1/count + 1e-9
+                require(abs(acc - row[part + "_acc"]) <= tol and abs(ll - row[part + "_log_loss"]) < 1e-6,
+                        f"{name} {part}: prediction/CSV mismatch ({acc}, {ll})")
+
+
+def check_metrics(actual, expected, n, units, acc_tol=0.008, ll_tol=0.010):
+    require(actual["n_samples"] == n and actual["n_players"] == units, "Incorrect sample or group count")
+    for key, tol in (("accuracy", acc_tol), ("log_loss", ll_tol)):
+        require(abs(actual[key] - expected[key]) <= tol, f"{key} differs from reference by more than {tol}")
+
+
+def full_checks():
+    """Validate structure, published anchors and agreement across independent artifacts."""
+    def csv(filename, index=None):
+        return pd.read_csv(RUN_DIR / filename, index_col=index)
+
+    for name, fields in {
+        "s4_null_controls": ["accuracy", "log_loss"],
+        "s4_feature_ablations": ["n_features", "accuracy", "log_loss"],
+        "s4_window_sweep": ["window_W", "accuracy", "log_loss"],
+        "s4_paired_significance_tests": ["n_players", "wilcoxon_p_holm", "perm_p_holm"],
+        "s4_all183_by_bot_strategy": ["n_players", "lgbm_z3_acc", "lgbm_z3_ll"],
+        "s5_z3_sample_efficiency": ["n_train_players", "z3_acc", "abs_acc"],
+        "s5_online_adaptation_trajectory": ["round_start", "FixedShare_Meta_acc"],
+        "s5_cluster_summary": ["n_players", "oof_ml_acc_mean"],
+        "s5_shap_global_importance": ["mean_abs_shap_total"],
+        "s5_shap_group_shares": ["share_pct"],
+        "s9_loso_by_strategy": ["n_players", "loso_lgbm_acc", "loso_lgbm_ll"],
+        "s9_regime_signal_decomposition": ["Full_Interactive_acc", "Full_Interactive_ll"],
+        "s9_moderation_by_strategy": ["n", "pearson_r"],
+    }.items():
+        path = name + ".csv"
+        frame = csv(path)
+        ref = pd.read_csv(REF_DIR / path)
+        require(set(ref.columns) <= set(frame.columns) and len(frame) == len(ref)
+                and np.isfinite(frame[fields].to_numpy(dtype=float)).all(), f"Invalid {name}")
+        if name == "s4_paired_significance_tests":
+            require((frame.n_players == 37).all() and frame[fields[1:]].apply(lambda c: c.between(0, 1)).all().all()
+                    and set(zip(frame.comparison, frame.metric)) == set(zip(ref.comparison, ref.metric)), "Bad paired tests")
+        yield name
+
+    for model, scope in [("LightGBM-Z3 (Zero-Shot from Bot)", "ZeroShot-All53Dyad"),
+                         ("LightGBM-Z3 (5-Fold Dyad-CV All53)", "InDomain-5FoldDyad")]:
+        name = "s4_dyads_external_validation.csv"
+        index = ["model", "scope"]
+        check_metrics(csv(name, index).loc[(model, scope)], pd.read_csv(REF_DIR / name, index_col=index).loc[(model, scope)],
+                      31669, 53)
+        yield scope
+
+    for name, count in [("tune_lr_z3", 9), ("tune_rf_z3", 12), ("optuna_lgbm_abs", 20),
+                        ("optuna_lgbm_z3", 30), ("optuna_xgb_abs", 18), ("optuna_xgb_z3", 18)]:
+        trials = csv(f"s3_{name}.csv")
+        ident = "C" if name == "tune_lr_z3" else "trial"
+        require(len(trials) == trials[ident].nunique() == count and np.isfinite(trials.cv_log_loss).all()
+                and (trials.cv_log_loss > 0).all(), f"Invalid search history: {name}")
+        yield name
+
+    df = evaluation_rows()
+    folds = csv("s4_nested_oof_folds.csv")
+    require(sorted(folds.outer_fold) == list(range(5)) and (folds.inner_fold == (folds.outer_fold+1) % 5).all()
+            and folds.n_samples.sum() == 54600 and folds.n_players.sum() == 183
+            and folds.num_leaves.isin([7, 15, 31]).all() and (folds.best_iteration > 0).all(), "Invalid nested folds")
+    for name, key, filename, n, units in [
+        ("s4_summary_meta.json", "nested_oof", "s4_nested_oof.npz", 54600, 183),
+        ("s4_summary_meta.json", "all183_oof_overall", "s4_all183_oof_lgbm_z3.npz", 54600, 183),
+        ("s5_innovations_summary.json", "fixed_share_test_metrics", "s5_fixed_share_test.npz", 11033, 37),
+        ("s9_loso_meta.json", "lgbm_z3", None, 54600, 183),
+    ]:
+        row = read_json(RUN_DIR, name)[key]
+        ref = read_json(REF_DIR, name)[key]
+        check_metrics(row, ref, n, units, *([0.015, 0.02] if units == 37 else []))
+        if filename:
+            with np.load(RUN_DIR / "preds" / filename) as z:
+                preds = probabilities(z, "probs", n)
+                rows = df if units == 183 else df.loc[df.split == "test"]
+                y = rows.human_move.to_numpy(int)
+                if units == 183:
+                    require(np.array_equal(z["y_true"], y) and np.array_equal(z["round_index"], rows.round_index),
+                            f"Incorrect {key} targets")
+                    if key == "nested_oof":
+                        require(np.array_equal(z["player_id"], rows.player_id), "Incorrect nested player IDs")
+                preds = np.clip(preds, 1e-6, 1 - 1e-6)
+                preds /= preds.sum(axis=1, keepdims=True)
+                ll = -np.log(preds[np.arange(n), y]).mean()
+                require(abs((preds.argmax(1) == y).mean() - row["accuracy"]) <= 1/n + 1e-9
+                        and abs(ll - row["log_loss"]) < 1e-6, f"Incorrect {key} predictions")
+        yield key
+
+    name = "s9_generalization_hierarchy.csv"
+    levels = csv(name, "level")
+    ref = pd.read_csv(REF_DIR / name, index_col="level")
+    require(levels.index.is_unique and len(levels) == 4, "Incorrect number of generalization levels")
+    for label, row in ref.iterrows():
+        actual = levels.loc[label]
+        require(actual.n_units == row.n_units and abs(actual.accuracy - row.accuracy) <= 0.008
+                and abs(actual.log_loss - row.log_loss) <= 0.010, f"Incorrect {label}")
+    yield "generalization_hierarchy"
+
+    name = "s9_strengthened_controls_summary.csv"
+    summary = csv(name, "experiment")
+    raw = csv("s9_strengthened_controls_raw.csv")
+    expected_controls = pd.read_csv(REF_DIR / name, index_col="experiment")
+    require(summary.index.is_unique and set(summary.index) == set(expected_controls.index)
+            and set(raw["experiment"]) == set(expected_controls.index)
+            and len(raw) == expected_controls.n_reps.sum(), "Incorrect control roster")
+    for label, row in expected_controls.iterrows():
+        actual = summary.loc[label]
+        reps = raw[raw.experiment == label]
+        require(len(reps) == actual.n_reps == row.n_reps and reps.rep.nunique() == len(reps)
+                and np.isfinite(reps[["accuracy", "log_loss", "brier"]]).all().all()
+                and abs(reps.accuracy.mean() - actual.acc_mean) < 1e-9
+                and abs(reps.log_loss.mean() - actual.ll_mean) < 1e-9
+                and abs(actual.acc_mean - row.acc_mean) <= 0.008
+                and abs(actual.ll_mean - row.ll_mean) <= 0.010, f"Incorrect control {label}")
+        yield label
+
+    name = "s9_deepening_summary.json"
+    results = read_json(RUN_DIR, name)
+    did = results["behavioral_regime_shift_did"]
+    require((did["n_shift"], did["n_ctrl"], did["bootstrap_resamples"]) == (66, 117, 2000)
+            and did["prediction_source"] == "s4_nested_oof" and did["matching"] == "all_control_by_shift_pairs",
+            "Wrong matching protocol")
+    expected = read_json(REF_DIR, name)["behavioral_regime_shift_did"]
+    for key, ref in expected["did_tests"].items():
+        row = did["did_tests"][key]
+        effect = row["did_shift_minus_ctrl"]
+        require(abs(effect - (row["shift_mean"] - row["matched_ctrl_mean"])) < 1e-9
+                and row["ci95_lo"] < effect < row["ci95_hi"]
+                and all(abs(row[k] - ref[k]) <= (0.015 if key == "acc_jump" else 1e-9)
+                        for k in ("did_shift_minus_ctrl", "ci95_lo", "ci95_hi")), f"Invalid DiD {key}")
+    yield "matched_did"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Independently verify locally generated results against reference.")
     parser.add_argument("--mode", choices=["baseline", "main", "full"], default="main")
@@ -94,124 +287,62 @@ def main() -> int:
     args = parser.parse_args()
 
     checks: list[dict] = []
-    checks.extend(check_reference_integrity())
+    try:
+        checks.extend(check_reference_integrity())
 
-    if not args.check_ref_only:
-        # 1. Verify S1 discrete invariants (must exist in results/, NOT results/reference/)
-        s1_run_path = RUN_DIR / "s1_data_audit_and_features.json"
-        if not s1_run_path.exists():
-            checks.append({"name": "S1_generated", "status": "FAIL", "detail": "results/s1_data_audit_and_features.json not found. Run scripts/reproduce.py first."})
-        else:
-            s1_run = json.loads(s1_run_path.read_text(encoding="utf-8"))
-            s1_ref = json.loads((REF_DIR / "s1_data_audit_and_features.json").read_text(encoding="utf-8"))
-            for key in ["clean_games", "total_human_trials", "valid_rps_trials", "timeout_trials", "valid_trials_round_ge_2", "rps_rule_mismatches"]:
-                g, r = s1_run["audit_primary"][key], s1_ref["audit_primary"][key]
-                checks.append({"name": f"S1_primary:{key}", "status": "PASS" if g == r else "FAIL", "got": g, "ref": r, "diff": abs(g - r), "tol": 0})
-            for key in ["clean_dyads", "clean_players", "valid_rps_trials", "timeout_trials"]:
-                g, r = s1_run["audit_dyads"][key], s1_ref["audit_dyads"][key]
-                checks.append({"name": f"S1_dyads:{key}", "status": "PASS" if g == r else "FAIL", "got": g, "ref": r, "diff": abs(g - r), "tol": 0})
-            c_ok = bool(s1_run["causality_report"]["causality_test_passed"]) and s1_run["causality_report"]["max_abs_diff_up_to_perturbed_round"] == 0.0
-            checks.append({"name": "S1_causality_perturbation", "status": "PASS" if c_ok else "FAIL", "got": s1_run["causality_report"]["max_abs_diff_up_to_perturbed_round"], "ref": 0.0, "tol": 0.0})
-
-        # 2. Verify S2 (19 models)
-        s2_run_path = RUN_DIR / "s2_baseline_and_default_ml.csv"
-        if not s2_run_path.exists():
-            checks.append({"name": "S2_generated", "status": "FAIL", "detail": "results/s2_baseline_and_default_ml.csv not found."})
-        else:
-            s2_run = pd.read_csv(s2_run_path).set_index("model")
-            s2_ref = pd.read_csv(REF_DIR / "s2_baseline_and_default_ml.csv").set_index("model")
-            checks.append({"name": "S2_model_count", "status": "PASS" if len(s2_run) == 19 else "FAIL", "got": len(s2_run), "ref": 19, "tol": 0})
-            for mdl in s2_ref.index:
-                if mdl not in s2_run.index:
-                    checks.append({"name": f"S2:{mdl}", "status": "FAIL", "detail": "Missing model row"})
-                    continue
-                is_det = s2_ref.loc[mdl, "family"] in ("Baseline", "Markov", "Online-Only")
-                acc_tol = 1e-9 if is_det else 0.008
-                ll_tol = 1e-9 if is_det else 0.010
-                da = abs(float(s2_run.loc[mdl, "test_acc"]) - float(s2_ref.loc[mdl, "test_acc"]))
-                dl = abs(float(s2_run.loc[mdl, "test_log_loss"]) - float(s2_ref.loc[mdl, "test_log_loss"]))
-                checks.append({
-                    "name": f"S2:{mdl}",
-                    "status": "PASS" if (da <= acc_tol and dl <= ll_tol) else "FAIL",
-                    "got_acc": round(float(s2_run.loc[mdl, "test_acc"]), 5),
-                    "ref_acc": round(float(s2_ref.loc[mdl, "test_acc"]), 5),
-                    "diff_acc": round(da, 6),
-                    "got_ll": round(float(s2_run.loc[mdl, "test_log_loss"]), 5),
-                    "ref_ll": round(float(s2_ref.loc[mdl, "test_log_loss"]), 5),
-                    "diff_ll": round(dl, 6),
-                    "tol": f"acc<={acc_tol}, ll<={ll_tol}",
-                })
-
-        # 3. Verify S3 (main/full) + independent recomputation from s3_test_probs.npz
-        if args.mode in ("main", "full"):
-            s3_run_path = RUN_DIR / "s3_tuned_ml_and_dl.csv"
-            s3_npz_path = RUN_DIR / "preds" / "s3_test_probs.npz"
-            if not s3_run_path.exists():
-                checks.append({"name": "S3_generated", "status": "FAIL", "detail": "results/s3_tuned_ml_and_dl.csv not found."})
+        if not args.check_ref_only:
+            # 1. Verify S1 discrete invariants (must exist in results/, NOT results/reference/)
+            s1_run_path = RUN_DIR / "s1_data_audit_and_features.json"
+            if not s1_run_path.exists():
+                checks.append({"name": "S1_generated", "status": "FAIL", "detail": "results/s1_data_audit_and_features.json not found. Run scripts/reproduce.py first."})
             else:
-                s3_run = pd.read_csv(s3_run_path).set_index("model")
-                s3_ref = pd.read_csv(REF_DIR / "s3_tuned_ml_and_dl.csv").set_index("model")
-                for mdl in s3_ref.index:
-                    if mdl not in s3_run.index:
-                        checks.append({"name": f"S3:{mdl}", "status": "FAIL", "detail": "Missing model row"})
-                        continue
-                    is_dl = s3_ref.loc[mdl, "family"] in ("Deep-Sequence", "Deep-Tabular", "Ensemble")
-                    acc_tol = 0.015 if is_dl else 0.008
-                    ll_tol = 0.020 if is_dl else 0.010
-                    da = abs(float(s3_run.loc[mdl, "test_acc"]) - float(s3_ref.loc[mdl, "test_acc"]))
-                    dl = abs(float(s3_run.loc[mdl, "test_log_loss"]) - float(s3_ref.loc[mdl, "test_log_loss"]))
+                s1_run = json.loads(s1_run_path.read_text(encoding="utf-8"))
+                s1_ref = json.loads((REF_DIR / "s1_data_audit_and_features.json").read_text(encoding="utf-8"))
+                for key in ["clean_games", "total_human_trials", "valid_rps_trials", "timeout_trials", "valid_trials_round_ge_2", "rps_rule_mismatches"]:
+                    g, r = s1_run["audit_primary"][key], s1_ref["audit_primary"][key]
+                    checks.append({"name": f"S1_primary:{key}", "status": "PASS" if g == r else "FAIL", "got": g, "ref": r, "diff": abs(g - r), "tol": 0})
+                for key in ["clean_dyads", "clean_players", "valid_rps_trials", "timeout_trials"]:
+                    g, r = s1_run["audit_dyads"][key], s1_ref["audit_dyads"][key]
+                    checks.append({"name": f"S1_dyads:{key}", "status": "PASS" if g == r else "FAIL", "got": g, "ref": r, "diff": abs(g - r), "tol": 0})
+                for key in ("split_audit_primary", "split_audit_dyads"):
+                    require(s1_run[key] == s1_ref[key], f"Wrong {key}")
+                c_ok = bool(s1_run["causality_report"]["causality_test_passed"]) and s1_run["causality_report"]["max_abs_diff_up_to_perturbed_round"] == 0.0
+                checks.append({"name": "S1_causality_perturbation", "status": "PASS" if c_ok else "FAIL", "got": s1_run["causality_report"]["max_abs_diff_up_to_perturbed_round"], "ref": 0.0, "tol": 0.0})
+
+            stages = [("s2", "s2_baseline_and_default_ml.csv", 19)]
+            if args.mode in ("main", "full"):
+                stages.append(("s3", "s3_tuned_ml_and_dl.csv", 15))
+            for stage, filename, count in stages:
+                table = pd.read_csv(RUN_DIR / filename, index_col="model")
+                ref = pd.read_csv(REF_DIR / filename, index_col="model")
+                require(len(table) == count and table.index.is_unique and set(table.index) == set(ref.index),
+                        f"Invalid model roster: {filename}")
+                for model, expected in ref.iterrows():
+                    if expected.family in ("Baseline", "Markov", "Online-Only"):
+                        acc_tol, ll_tol = 1e-9, 1e-9
+                    elif expected.family in ("Deep-Sequence", "Deep-Tabular", "Ensemble"):
+                        acc_tol, ll_tol = 0.015, 0.020
+                    else:
+                        acc_tol, ll_tol = 0.008, 0.010
+                    actual = table.loc[model]
+                    da = abs(actual.test_acc - expected.test_acc)
+                    dl = abs(actual.test_log_loss - expected.test_log_loss)
                     checks.append({
-                        "name": f"S3:{mdl}",
-                        "status": "PASS" if (da <= acc_tol and dl <= ll_tol) else "FAIL",
-                        "got_acc": round(float(s3_run.loc[mdl, "test_acc"]), 5),
-                        "ref_acc": round(float(s3_ref.loc[mdl, "test_acc"]), 5),
-                        "diff_acc": round(da, 6),
-                        "got_ll": round(float(s3_run.loc[mdl, "test_log_loss"]), 5),
-                        "ref_ll": round(float(s3_ref.loc[mdl, "test_log_loss"]), 5),
-                        "diff_ll": round(dl, 6),
+                        "name": f"{stage.upper()}:{model}",
+                        "status": "PASS" if da <= acc_tol and dl <= ll_tol else "FAIL",
+                        "got_acc": float(actual.test_acc), "ref_acc": float(expected.test_acc),
+                        "diff_acc": float(da), "got_ll": float(actual.test_log_loss),
+                        "ref_ll": float(expected.test_log_loss), "diff_ll": float(dl),
                         "tol": f"acc<={acc_tol}, ll<={ll_tol}",
                     })
-                # Independent recomputation of test_acc from freshly saved s3_test_probs.npz + primary_features_w10.parquet
-                feat_pq = ROOT / "data" / "processed" / "primary_features_w10.parquet"
-                splits_csv = ROOT / "data" / "processed" / "primary_splits.csv"
-                if s3_npz_path.exists() and feat_pq.exists() and splits_csv.exists():
-                    df_f = pd.read_parquet(feat_pq).merge(pd.read_csv(splits_csv)[["player_id", "split"]], on="player_id", how="left")
-                    te_m = (df_f["round_index"] >= 2) & df_f["is_valid_target"] & (df_f["split"] == "test")
-                    y_te = df_f.loc[te_m, "human_move"].values.astype(int)
-                    z = np.load(s3_npz_path)
-                    ens_key = "Multi-Family_Ensemble_Z3plusTempCal"
-                    if ens_key in z.files:
-                        p_ens = z[ens_key]
-                        recomp_acc = float((np.argmax(p_ens, axis=1) == y_te).mean())
-                        csv_acc = float(s3_run.loc["Multi-Family Ensemble (Z3+TempCal)", "test_acc"])
-                        diff_re = abs(recomp_acc - csv_acc)
-                        checks.append({
-                            "name": "S3_independent_recompute_ensemble",
-                            "status": "PASS" if (len(y_te) == 11033 and diff_re < 1e-9) else "FAIL",
-                            "got": recomp_acc,
-                            "ref": csv_acc,
-                            "n_test": int(len(y_te)),
-                            "diff": diff_re,
-                            "tol": 1e-9,
-                        })
+                verify_predictions(stage, table)
+                checks.append({"name": f"{stage.upper()}_independent_recompute", "status": "PASS"})
 
-        # 4. Verify S4, S5, S9 when --mode full
-        if args.mode == "full":
-            for fname in [
-                "s4_dyads_external_validation.csv",
-                "s4_feature_ablations.csv",
-                "s4_paired_significance_tests.csv",
-                "s5_innovations_summary.json",
-                "s9_generalization_hierarchy.csv",
-                "s9_strengthened_controls_summary.csv",
-                "s9_deepening_summary.json",
-            ]:
-                p = RUN_DIR / fname
-                checks.append({
-                    "name": f"Full_artifact:{fname}",
-                    "status": "PASS" if (p.exists() and p.stat().st_size > 0) else "FAIL",
-                    "detail": "present" if p.exists() else "NOT GENERATED YET",
-                })
+            if args.mode == "full":
+                for name in full_checks():
+                    checks.append({"name": name, "status": "PASS"})
+    except (OSError, ValueError, KeyError, AttributeError, TypeError, IndexError, EOFError, zipfile.BadZipFile) as exc:
+        checks.append({"name": "artifact_validation", "status": "FAIL", "detail": str(exc)})
 
     n_pass = sum(1 for c in checks if c["status"] == "PASS")
     n_fail = sum(1 for c in checks if c["status"] == "FAIL")

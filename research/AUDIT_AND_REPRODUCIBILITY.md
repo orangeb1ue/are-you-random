@@ -11,7 +11,7 @@ This document provides full transparency on the experimental protocols, hyperpar
 3. **Group-Disjoint Splits**:
    - Primary (`hm_rps_public`, 183 players): stratified by `bot_strategy`, grouped by `player_id` into **109 Train / 37 Val / 37 Test** (0 shared players; 11,033 held-out test rounds).
    - External (`rps-dyads`, 53 dyads = 106 humans): grouped by `game_id` (31 / 11 / 11 dyads and 5-fold dyad-grouped CV; 0 shared dyads; 31,669 valid rounds).
-   - All scalers, early stopping, Optuna tuning, temperature calibration, and simplex ensemble weights are fit strictly without touching the 37 Test players.
+   - For the primary split, scalers, early stopping, Optuna tuning, temperature calibration, and simplex ensemble weights are fit strictly without touching the 37 Test players.
 4. **Clustered Statistical Inference**: All 95% confidence intervals use player- or dyad-level cluster bootstrap (`B = 2,000`). Pairwise model comparisons use paired Wilcoxon signed-rank tests + 10,000 sign-flip permutation tests with Holm-Bonferroni correction across 17 comparisons.
 5. **Theoretical Uniform Baseline**: Evaluated at exact analytical expectation (`Acc = 1/3`, `Log Loss = ln 3 = 1.0986`, `Brier = 2/3`, `ECE = 0`) rather than deterministic `argmax` tie-breaking.
 
@@ -19,14 +19,15 @@ This document provides full transparency on the experimental protocols, hyperpar
 
 ## 2. Transparent Disclosure of Methodological Nuances
 
-- **Validation Set Reuse in S3/S5**: The 37-player `val` split is shared across S3 early stopping, direct-Val Optuna trials, temperature scaling (`T = 0.902`), simplex ensemble weighting, and S5 Fixed-Share `(eta, alpha)` grid selection. Therefore reported `val_*` scores are mildly optimistic; the 37-player `test` set remains strictly untouched and unbiased.
+- **Validation Set Reuse in S3/S5**: The 37-player `val` split is shared across S3 early stopping, direct-Val Optuna trials, temperature scaling (`T = 0.902`), simplex ensemble weighting, and S5 Fixed-Share `(eta, alpha)` grid selection. Therefore reported `val_*` scores are mildly optimistic; the 37-player `test` set remains strictly untouched during fitting and model selection.
 - **Historical Optuna Search Budgets (`configs/experiment_config.yaml` vs `configs/fixed_hyperparams.json`)**:
   - Historical reference `s3_optuna_lgbm_abs.csv` contains 16 Dev-CV trials from an earlier tuning run, whereas `s3_optuna_lgbm_z3.csv` ran 30 direct-Val trials (`XGBoost` ran 18 each; `LR` 9-pt grid; `RF` 12-pt grid).
   - Untuned head-to-head S2 comparisons (`LogReg`, `RF`, `LGBM`, `XGB`) and matched deep-model comparisons (`ResMLP`, `Causal-Transformer`) all used 100% identical budgets and independently confirm the Z₃ symmetry advantage.
   - In this release, `experiments/run_s3_tuning_and_dl.py` exposes explicit `--tuning-mode fixed` (retrains from scratch using `configs/fixed_hyperparams.json`, zero cached predictions reused) and `--tuning-mode search` (fresh Optuna/grid search using exact budgets in `configs/experiment_config.yaml`).
 - **Numerical Best vs. Statistical Significance**: Fixed-Share online replay achieves the highest numerical accuracy on Test (`73.70%`, `8,131/11,033`) vs. the static calibrated ensemble (`73.45%`, `8,104/11,033`, `LL 0.5963`, `ECE 0.0059`), but the paired difference is **not statistically significant** (`Acc p = 0.707`, `LL p = 0.080`). We treat the static calibrated ensemble as the primary probability-optimal result and Fixed-Share as an online adaptation extension.
 - **Redundant Feature Pair in Z₃ Matrix**: `z3_g3_wsls_abs_pd{0,1,2}` equals `g3_hum_wsls_self_p{0,1,2}` on valid-reference rows (splitting per-feature TreeSHAP across the pair while leaving `G3_Outcome_WSLS` group totals unaffected).
-- **S9-4 Behavioral Regime Shift DiD**: Round-matched DiD confirms that broad pre-vs-post RT speedup is confounded by practice (`DiD p = 0.075` n.s.), while ML accuracy jump (`+30.40 pp`, `p = 1.24e-14`), peak-to-post RT drop (`-0.196 log-RT`, `p = 1.69e-4`), and post-experiment Survey Q4 (`p = 1.02e-5`) remain robust.
+- **Two player-level estimates in S4.** The historical 71.25% estimate uses S3 parameters selected with some of the same players, including the 37 validation players. Its early stopping is internal to each fold. It remains the basis for the historical strategy tables, S5 exploratory analyses and S9 moderation. For the primary cross-player estimate, each of five outer folds is held out in turn. Three folds train candidates with 7, 15 or 31 leaves. The next fold after the outer fold selects capacity and stopping iteration by log loss. This procedure uses no S3 selections. Accuracy is 71.16% across 54,600 trials (95% player bootstrap CI 68.78%–73.52%). See `s4_nested_oof_folds.csv`.
+- **S9-4 round matching.** For each of 66 players with a detected shift, compare their change to all 117 controls at the same round. The estimate averages 7,722 contrasts. Each of 2,000 bootstrap samples resamples whole players independently within the two groups and recomputes that same average. The intervals condition on detected shifts and fitted predictions. Nested out-of-fold accuracy rose by 30.85 percentage points relative to controls (95% CI 26.15–35.68). The broad log-RT difference was −0.0079 (−0.0714 to 0.0563) and the peak-to-later difference was −0.1970 (−0.2926 to −0.1109). Q4 uses a separate survey comparison. Selection by observed wins limits causal interpretation.
 
 ---
 
@@ -39,6 +40,12 @@ This document provides full transparency on the experimental protocols, hyperpar
 | **Main** | `python scripts/reproduce.py --mode main` | S1 → S2 → S3 (`--tuning-mode fixed`: retrains all tuned ML + 7 PyTorch deep models from scratch, re-fits Val ensemble weights & temperature, evaluates Test) + integrity check (~6–12 min on GPU; ~15–25 min CPU). | Yes |
 | **Full** | `python scripts/reproduce.py --mode full` | Complete S1–S9 from scratch including fresh Optuna search (`--tuning-mode search`), S4 ablations/dyads/stats, S5 XAI/Fixed-Share/clusters, S6 figures, S9 LOSO/moderation/retrained controls/DiD, S9 figures. Supports `--resume`. | Yes |
 | **Verify** | `python scripts/verify_results.py --mode main` | Independently recomputes generated outputs in `results/` against `results/reference/` and verifies reference bundle integrity & zero-UUID privacy hygiene. | After run |
+
+### Resuming and checking a run
+
+`--resume` checks the dataset checksums and reuses only complete stages with matching commands, environment, code, configuration and output hashes. `results/stage_cache.json` records completed stages. A changed or missing product invalidates that stage and its dependants. Moving from `main` to `full --resume` triggers S3 search, including 20 absolute and 30 relative LightGBM trials. Figures are regenerated unless skipped.
+
+Run `python scripts/verify_results.py --mode full` after the full pipeline. The verifier checks prediction files against processed targets, model rosters, search histories, nested folds, external validation, control repetitions and matched estimates. `--check-ref-only` checks the published reference bundle without validating any local reproduction.
 
 ### Pre-Stated Verification Tolerances (`scripts/verify_results.py`)
 - **Discrete invariants** (player counts `183`/`53`, eval rounds `54,600`/`11,033`/`31,669`, split overlap `0`, causal perturbation error `0.0`): **exact (`tol = 0`)**.

@@ -973,7 +973,7 @@ const I18N = {
     sdRoundNum: r => `Showdown R${r}`,
     ties: n => `Ties ${n}`,
     winRate: p => `Win rate ${p}%`,
-    aiSub: (hits, n, acc, wr) => `Predicted ${hits}/${n} (${acc}%) · AI Win ${wr}%`,
+    aiSub: (hits, n, acc, wr) => `Blind hits ${hits}/${n} (${acc}%) · AI Win ${wr}%`,
     leadHuman: d => `You +${d}`, leadAi: d => `AI +${d}`, leadEven: 'Even 0',
     youPlayed: (m, cam) => `${cam ? '[Cam] ' : ''}You played ${m}`,
     aiPlayed: m => `AI played ${m}`,
@@ -991,7 +991,7 @@ const I18N = {
     streakAi: n => `Pattern locked: AI has won ${n} consecutive rounds`,
     commitLocked: r => `Round ${r} committed before your move (strictly causal, verifiable hash)`,
     commitPeek: (r, p, m) => `Teaching Peek (Round ${r}, excluded from blind tally): R ${p[0]}% · P ${p[1]}% · S ${p[2]}% → AI staged ${m}`,
-    commitFinished: (n, hits, w, t, l, net) => `Match finished (${n} rounds): AI predicted ${hits}/${n} · Score AI ${w}W – ${t}T – ${l}L (Net ${net >= 0 ? '+' + net : net})`,
+    commitFinished: (n, hits, blindN, w, t, l, net) => `Match finished (${n} rounds): Blind hits ${hits}/${blindN} · Score AI ${w}W – ${t}T – ${l}L (Net ${net >= 0 ? '+' + net : net})`,
     reviewKeyBtn: 'Inspect Key Round', playAgainBtn: 'New Match',
     chartTitle: 'Live Trajectory & Online Meta-Learning',
     ctTraj: 'Net Score & Hit Rate', ctWeights: 'Expert Weights', ctRt: 'Reaction Time (ms)',
@@ -1105,7 +1105,7 @@ const I18N = {
     sdRoundNum: r => `决战第 ${r} 局`,
     ties: n => `平局 ${n}`,
     winRate: p => `胜率 ${p}%`,
-    aiSub: (hits, n, acc, wr) => `猜中 ${hits}/${n} (${acc}%) · AI 胜率 ${wr}%`,
+    aiSub: (hits, n, acc, wr) => `盲测命中 ${hits}/${n} (${acc}%) · AI 胜率 ${wr}%`,
     leadHuman: d => `你领先 +${d}`, leadAi: d => `AI 领先 +${d}`, leadEven: '势均力敌 0',
     youPlayed: (m, cam) => `${cam ? '[镜头] ' : ''}你出了 ${m}`,
     aiPlayed: m => `AI 出了 ${m}`,
@@ -1123,7 +1123,7 @@ const I18N = {
     streakAi: n => `规律被锁定：AI 已达成 ${n} 连胜，建议调整节奏`,
     commitLocked: r => `第 ${r} 局 AI 已提前锁定出拳（严格因果，落子后揭示预测）`,
     commitPeek: (r, p, m) => `教学透视（第 ${r} 局，不计入盲测）：石头 ${p[0]}% · 布 ${p[1]}% · 剪刀 ${p[2]}% → 已备好 ${m}`,
-    commitFinished: (n, hits, w, t, l, net) => `本场已完成（${n} 局）：AI 猜中 ${hits}/${n} 拳 · 比分 AI ${w} 胜 ${t} 平 ${l} 负（净胜 ${net >= 0 ? '+' + net : net}）`,
+    commitFinished: (n, hits, blindN, w, t, l, net) => `本场已完成（${n} 局）：盲测命中 ${hits}/${blindN} 拳 · 比分 AI ${w} 胜 ${t} 平 ${l} 负（净胜 ${net >= 0 ? '+' + net : net}）`,
     reviewKeyBtn: '回看关键一局', playAgainBtn: '再来一场',
     chartTitle: '实时博弈与元学习可视化',
     ctTraj: '净胜分与命中率', ctWeights: '元学习专家权重', ctRt: '反应时节律 (ms)',
@@ -1415,6 +1415,12 @@ function startServerVisionLoop() {
       const blob = await new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.65));
       if (!blob || !running) return;
       const res = await fetch('/api/vision/detect', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      if (!res.ok && running && camState.open && camState.engine === 'python') {
+        camState.engine = 'wasm';
+        showToast(lang === 'en' ? 'Server vision failed. Switching to browser WASM.' : '服务端识别不可用，切回浏览器识别。');
+        await startActiveVisionEngine();
+        return;
+      }
       const json = await res.json();
       handleDetectedLandmarks(json.hand_found ? json.landmarks : null, performance.now());
     } catch (e) {}
@@ -2074,6 +2080,8 @@ function renderLast12Bar() {
 
 function renderAll() {
   if (!appState) return;
+  peekEnabled = appState.peek_enabled;
+  document.getElementById('peekToggle').classList.toggle('on', peekEnabled);
   updateStaticChrome();
   renderPhaseBanner();
   renderLearningModal();
@@ -2197,12 +2205,13 @@ function renderScoreboardAndCommit() {
   const s = appState, t = T();
   const useShowdown = (s.mode === 'learn_then_fight' && (s.phase === 'showdown' || (s.phase === 'finished' && s.showdown_score.rounds > 0)));
   const sc = useShowdown ? s.showdown_score : s.score;
+  const blind = useShowdown ? s.blind_showdown_score : s.blind_score;
 
   document.getElementById('scoreHuman').textContent = sc.human_wins;
   document.getElementById('scoreAi').textContent = sc.bot_wins;
   document.getElementById('scoreHumanSub').textContent = t.winRate((sc.human_win_rate * 100).toFixed(1));
   document.getElementById('scoreAiLabel').textContent = `AI (${getModelShortName(s.effective_model)})`;
-  document.getElementById('scoreAiSub').textContent = t.aiSub(sc.ai_hits || 0, sc.rounds, (sc.ai_acc * 100).toFixed(1), (sc.bot_win_rate * 100).toFixed(1));
+  document.getElementById('scoreAiSub').textContent = t.aiSub(blind.ai_hits, blind.rounds, (blind.ai_acc * 100).toFixed(1), (sc.bot_win_rate * 100).toFixed(1));
   document.getElementById('scoreRound').textContent = useShowdown ? t.sdRoundNum(sc.rounds) : t.roundNum(sc.rounds);
   document.getElementById('scoreTies').textContent = t.ties(sc.ties);
 
@@ -2220,15 +2229,20 @@ function renderScoreboardAndCommit() {
   cb.classList.remove('peek-active', 'finished-bar');
   if (s.phase === 'finished' || nr.finished) {
     cb.classList.add('finished-bar');
-    ct.textContent = t.commitFinished(sc.rounds, sc.ai_hits || 0, sc.bot_wins, sc.ties, sc.human_wins, sc.net_bot);
+    ct.textContent = t.commitFinished(sc.rounds, blind.ai_hits, blind.rounds, sc.bot_wins, sc.ties, sc.human_wins, sc.net_bot);
     ch.innerHTML = `<span class="finish-actions"><button type="button" class="btn-secondary" style="padding:3px 9px;font-size:11.5px;" onclick="window.reviewKeyRound()">${t.reviewKeyBtn}</button><button type="button" class="btn-primary" style="padding:3px 9px;font-size:11.5px;" onclick="createNewSession()">${t.playAgainBtn}</button></span>`;
-  } else if (peekEnabled) {
+  } else if (s.phase === 'ready_for_showdown') {
+    ct.textContent = lang === 'en' ? 'Ready for showdown' : '等待开始决战';
+    ch.textContent = '';
+  } else if (peekEnabled && nr.revealed) {
     cb.classList.add('peek-active');
     const p = nr.peek_probs.map(v => Math.round(v * 100));
     ct.textContent = t.commitPeek(nr.round, p, t.moveNames[nr.peek_bot_move]);
     ch.textContent = `#${nr.commit_hash}`;
   } else {
-    ct.textContent = t.commitLocked(nr.round);
+    ct.textContent = nr.revealed
+      ? (lang === 'en' ? 'Already revealed. This round is excluded from blind scores.' : '本局已透视，关闭后仍不计入盲测。')
+      : t.commitLocked(nr.round);
     ch.textContent = `SHA256 #${nr.commit_hash}`;
   }
 }
@@ -2383,7 +2397,7 @@ function drawMainChart() {
 function drawTrajectoryChart(ctx, w, h, leg) {
   const traj = appState.trajectory || [], isEn = lang === 'en';
   leg.innerHTML = `
-    <span class="leg-item"><span class="leg-dot" style="background:#C94A38"></span>${isEn ? 'AI Rolling-10 Hit Rate (%)' : 'AI 滚动 10 局命中率 (%)'}</span>
+    <span class="leg-item"><span class="leg-dot" style="background:#C94A38"></span>${isEn ? 'Last 10 blind predictions (%)' : '近 10 局盲测命中率 (%)'}</span>
     <span class="leg-item"><span class="leg-dot" style="background:#2D5DA1"></span>${isEn ? 'AI Cumulative Net Score' : 'AI 累计净胜分'}</span>
     <span class="leg-item"><span class="leg-dot" style="background:#171B22"></span>${isEn ? '33.3% Nash Baseline' : '33.3% 纳什随机基线'}</span>`;
   if (traj.length < 2) { drawEmptyHint(ctx, w, h, isEn ? 'Play at least 2 rounds to plot trajectory' : '至少进行 2 局后绘制实时走势曲线'); return; }
@@ -2404,7 +2418,7 @@ function drawTrajectoryChart(ctx, w, h, leg) {
   traj.forEach((d, i) => { const x = xAt(i), y = yNet(d.cum_net_bot); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
   ctx.stroke();
   ctx.strokeStyle = '#C94A38'; ctx.lineWidth = 2.4; ctx.beginPath();
-  traj.forEach((d, i) => { const x = xAt(i), y = padT + (1 - d.rolling10_meta_acc) * ph; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  traj.forEach((d, i) => { if (d.rolling10_meta_acc == null) return; const x = xAt(i), y = padT + (1 - d.rolling10_meta_acc) * ph; if (i === 0 || traj[i-1].rolling10_meta_acc == null) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
   ctx.stroke();
   ctx.fillStyle = '#8A92A0'; ctx.textAlign = 'center';
   ctx.fillText(`R${traj[0].round}`, xAt(0), h - 7); ctx.fillText(`R${traj[n - 1].round}`, xAt(n - 1), h - 7);
@@ -2470,9 +2484,14 @@ document.querySelectorAll('#chartTabs .sub-tab').forEach(btn => {
 
 document.getElementById('camToggle').addEventListener('click', toggleCamera);
 document.getElementById('btnCamInline').addEventListener('click', toggleCamera);
-document.getElementById('btnSwitchVisionEngine').addEventListener('click', () => {
+document.getElementById('btnSwitchVisionEngine').addEventListener('click', async () => {
   if (!camState.open) return;
   if (camState.engine === 'wasm') {
+    const status = await fetch('/api/vision/status').then(r => r.json());
+    if (!status.server_fallback_ready) {
+      showToast(lang === 'en' ? 'Python vision unavailable. Continuing with browser WASM.' : 'Python 视觉组件不可用，继续使用浏览器识别。');
+      return;
+    }
     const ok = window.confirm(lang === 'en' ? 'Send frames to local Flask server for Python vision inference?' : '将摄像头帧发往本机 Flask 服务进行 Python 推理，是否同意？');
     if (!ok) return;
     camState.engine = 'python';
@@ -2493,9 +2512,18 @@ document.getElementById('btnStartBeat').addEventListener('click', runBeatRound);
 document.getElementById('soundToggle').addEventListener('click', () => {
   soundEnabled = !soundEnabled; document.getElementById('soundToggle').classList.toggle('on', soundEnabled); updateStaticChrome();
 });
-document.getElementById('peekToggle').addEventListener('click', () => {
-  peekEnabled = !peekEnabled; document.getElementById('peekToggle').classList.toggle('on', peekEnabled);
-  if (appState) { renderPhaseBanner(); renderScoreboardAndCommit(); }
+document.getElementById('peekToggle').addEventListener('click', async () => {
+  if (busy || !appState?.next_round.commit_hash) return;
+  busy = true;
+  try {
+    const res = await fetch(`/api/session/${appState.session_id}/peek`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !peekEnabled, round: appState.next_round.round }),
+    });
+    const data = await res.json();
+    if (data.state) { appState = data.state; renderAll(); }
+    if (!data.ok) showToast(data.error);
+  } finally { busy = false; }
 });
 document.getElementById('btnReset').addEventListener('click', createNewSession);
 document.getElementById('btnApplyStart').addEventListener('click', createNewSession);

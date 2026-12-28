@@ -219,7 +219,7 @@ function show(){
   if(step===0){
     el("track").replaceChildren(...Array.from({length:12},(_,i)=>hand(i%3,i+9)),hand(guess===null?null:0,21));
     if(guess!==null){
-      result(guess===3?"A 出了石头。":guess===0?"猜中了，A 出了石头。":"你猜了"+names[guess]+"，A 出了石头。","第 20 轮 A 用剪刀输给了石头，下一轮依然顺移。旁观模型给石头 85.6% 的概率。");
+      result(guess===3?"A 出了石头。":guess===0?"猜中了，A 出了石头。":"你猜了"+names[guess]+"，A 出了石头。","第 20 轮 A 用剪刀输给了石头，下一轮依然顺移。五折模型给石头 82.9% 的概率。");
     }
     el("next").textContent=guess===null?"揭晓第 21 轮 →":"试试这条规则 →";
   }else if(compare){
@@ -229,7 +229,7 @@ function show(){
     const n=one?299:11033;
     bar("rule",one?295:4920,n);bar("tree",one?294:8079,n);
     el("comparison").textContent=one?"石头之后猜布，布之后猜剪刀，剪刀之后猜石头。":"遇到模仿玩家的机器人，这条规则猜中 82.09%。遇到反向循环的机器人，只猜中 16.82%。";
-    el("scope").textContent=one?"A 是特选个案。模型成绩取自五折样本外预测，顺移规则为事后补算。":"模型成绩取自独立测试集。规则及分组均为事后补算，两个对手组分别有 6 人和 5 人。";
+    el("scope").textContent=one?"A 是特选个案。五折验证时，A 未参与预测自己的模型训练和选参。顺移规则为事后补算。":"模型成绩取自独立测试集。规则及分组均为事后补算，两个对手组分别有 6 人和 5 人。";
     el("next").textContent=one?"换到 37 名新玩家 →":"换你上场 →";
   }else{
     el("myHand").hidden=played!==null;el("mine").hidden=played===null;

@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import pandas as pd
 
+from scripts.reproduce import stage_outputs
+from scripts.verify_results import probabilities
 from src.deep_models import CausalRNNModel, CausalTransformerModel, verify_sequence_model_causality
 from src.features import FORBIDDEN_SUBSTRINGS, verify_strict_causality
 from src.splits import verify_split_integrity
@@ -29,7 +31,7 @@ from src.splits import verify_split_integrity
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify scientific anti-leakage and pipeline outputs.")
     parser.add_argument("--check-figures", action="store_true", help="Also verify all 13 figures exist.")
-    parser.add_argument("--allow-partial", action="store_true", help="Allow missing S4/S5/S9 CSVs if only baseline/main ran.")
+    parser.add_argument("--allow-partial", action="store_true", help="Verify only S1 through S3 after a main run.")
     args = parser.parse_args()
 
     proc_dir = ROOT / "data/processed"
@@ -63,18 +65,22 @@ def main() -> int:
     checks["neural_sequence_causality"] = True
 
     # 4. Verify generated prediction probability arrays are finite, valid simplices
-    pred_files = sorted((res_dir / "preds").glob("*.npz")) if (res_dir / "preds").exists() else []
+    stages = ["S2", "S3a", "S3b"]
+    if not args.allow_partial:
+        stages.extend(["S4", "S5"])
     pred_audit = {}
-    for pf in pred_files:
-        z = np.load(pf, allow_pickle=True)
-        for k in z.files:
-            arr = z[k]
-            if arr.ndim == 2 and arr.shape[1] == 3 and np.issubdtype(arr.dtype, np.floating):
-                assert np.isfinite(arr).all(), f"Non-finite values in {pf.name}:{k}"
-                assert (arr >= -1e-6).all() and (arr <= 1.0 + 1e-6).all(), f"Out-of-range probs in {pf.name}:{k}"
-                row_sums = arr.sum(axis=1)
-                assert np.max(np.abs(row_sums - 1.0)) < 1e-3, f"Probs don't sum to 1 in {pf.name}:{k}"
-                pred_audit[f"{pf.name}:{k}"] = {"shape": list(arr.shape), "valid_simplex": True}
+    for stage in stages:
+        for path in stage_outputs(stage, "fixed"):
+            if not path.endswith(".npz"):
+                continue
+            count = 54600 if stage == "S4" else (11046 if "_val_" in path else 11033)
+            with np.load(ROOT / path) as z:
+                keys = ["probs"] if stage in ("S4", "S5") else z.files
+                if not keys:
+                    raise ValueError(f"Empty prediction archive: {path}")
+                for key in keys:
+                    probabilities(z, key, count)
+                    pred_audit[f"{path}:{key}"] = True
     checks["prediction_arrays_verified"] = len(pred_audit)
 
     # 5. Verify expected scientific CSVs (zero dependency on PPTX/PDF/slides)
@@ -84,6 +90,7 @@ def main() -> int:
         "s3_tuned_ml_and_dl.csv",
     ]
     extended_csvs = [
+        "s4_nested_oof_folds.csv",
         "s4_null_controls.csv",
         "s4_window_sweep.csv",
         "s4_feature_ablations.csv",

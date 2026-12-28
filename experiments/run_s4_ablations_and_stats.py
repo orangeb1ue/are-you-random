@@ -65,6 +65,44 @@ def build_lag_only_z3_columns(z3_df: pd.DataFrame, max_lag: int) -> list[str]:
     return sorted(set(cols))
 
 
+def nested_oof(frame, features, seed, n_jobs):
+    """Hold out a player fold before choosing both tree capacity and stopping time.
+
+    The three capacity settings are fixed in advance. No S3 parameters, predictions
+    or split labels enter this comparison. Each player is scored exactly once.
+    """
+    folds = frame["all183_fold"].to_numpy()
+    if set(folds) != set(range(5)) or frame.groupby("player_id")["all183_fold"].nunique().max() != 1:
+        raise ValueError("Expected five disjoint player folds")
+    X = frame[features].to_numpy(dtype=np.float32)
+    y = frame["target_z3"].to_numpy(dtype=int)
+    ref = frame["ref_move"].to_numpy(dtype=int)
+    probs = np.zeros((len(y), 3))
+    rows = []
+    for outer in range(5):
+        inner = (outer + 1) % 5
+        test = folds == outer
+        valid = (folds == inner) & (y >= 0)
+        train = (folds != inner) & ~test & (y >= 0)
+        candidates = []
+        for leaves in (7, 15, 31):
+            model = lgb.LGBMClassifier(
+                objective="multiclass", num_class=3, n_estimators=600, learning_rate=0.04,
+                num_leaves=leaves, min_child_samples=50, colsample_bytree=0.7,
+                reg_lambda=2.0, n_jobs=n_jobs, verbose=-1, random_state=seed + outer,
+            )
+            p, _, _ = fit_and_predict_tabular(
+                model, X[train], y[train], X[valid], X[valid], y[valid], early_stopping_rounds=40)
+            loss = -np.log(np.clip(p[np.arange(len(p)), y[valid]], 1e-12, 1)).mean()
+            candidates.append((loss, leaves, model))
+        loss, leaves, best = min(candidates, key=lambda item: item[0])
+        probs[test] = z3_probs_to_absolute_probs(best.predict_proba(X[test]), ref[test])
+        rows.append(dict(outer_fold=outer, inner_fold=inner, num_leaves=leaves,
+                         best_iteration=best.best_iteration_, inner_log_loss=float(loss),
+                         n_players=frame.loc[test, "player_id"].nunique(), n_samples=int(test.sum())))
+    return probs, pd.DataFrame(rows)
+
+
 def main() -> None:
     with open(ROOT / "configs/experiment_config.yaml", "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
@@ -328,6 +366,18 @@ def main() -> None:
         f"Brier={m_all183['brier_score']:.4f} | ECE={m_all183['ece']:.4f}"
     )
 
+    # Preserve the published fixed-parameter series for historical comparisons.
+    # The separate nested series is the primary estimate for unseen players in v1.0.1.
+    nested_p, nested_folds = nested_oof(all_sub, z3_feat_cols, seed, n_jobs)
+    nested_folds.to_csv(res_dir / "s4_nested_oof_folds.csv", index=False)
+    np.savez_compressed(preds_dir / "s4_nested_oof.npz", probs=nested_p,
+                        player_id=all_sub["player_id"].to_numpy(dtype=str),
+                        round_index=all_sub["round_index"].to_numpy(dtype=int),
+                        y_true=all_sub["human_move"].to_numpy(dtype=int))
+    nested_metrics = evaluate_predictions(all_sub["human_move"].values, nested_p,
+                                          all_sub["player_id"].values, n_bootstrap=2000, seed=seed)
+    print(f"  [Nested OOF] Acc={nested_metrics['accuracy']:.4f} LL={nested_metrics['log_loss']:.4f}")
+
     # Breakdown by all 7 bot strategies (All-183 OOF: N=23..29 players per bot!)
     bot_rows = []
     pm_all_lgb = compute_player_level_metrics(all_sub["human_move"].values, all_oof_p, all_sub["player_id"].values)
@@ -575,7 +625,7 @@ def main() -> None:
         sig_df.loc[m_idx, "perm_p_holm"] = holm_bonferroni_adjust(sig_df.loc[m_idx, "perm_p"].values)
 
     sig_df.to_csv(res_dir / "s4_paired_significance_tests.csv", index=False)
-    save_json({"all183_oof_overall": m_all183, "dyad_significance": dyad_sig}, res_dir / "s4_summary_meta.json")
+    save_json({"nested_oof": nested_metrics, "all183_oof_overall": m_all183, "dyad_significance": dyad_sig}, res_dir / "s4_summary_meta.json")
 
     print("\n--- Key Paired Log-Loss Significance Tests (Holm-Bonferroni adjusted) ---")
     ll_sig = sig_df[sig_df["metric"] == "log_loss"]

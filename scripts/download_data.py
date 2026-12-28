@@ -107,7 +107,8 @@ def fetch_dataset(
             print(f"[INFO] {ds_key}: cloning from local mirror {clone_src}")
 
     print(f"[FETCH] {ds_key}: cloning {clone_src} -> {target_dir}")
-    res = run_git(["clone", "--no-checkout", clone_src, str(target_dir)])
+    # Preserve the pinned bytes (upstream mixes LF and CRLF), regardless of global Git settings.
+    res = run_git(["clone", "--config", "core.autocrlf=false", "--no-checkout", clone_src, str(target_dir)])
     if res.returncode != 0:
         # Fallback: copy directly if local mirror is a plain folder without .git
         if local_mirror is not None and (local_mirror / ds_key).exists():
@@ -116,11 +117,11 @@ def fetch_dataset(
             print(f"[ERROR] git clone failed for {ds_key}:\n{res.stderr}", file=sys.stderr)
             return False
     else:
-        co = run_git(["checkout", ds_cfg["commit"]], cwd=target_dir)
+        co = run_git(["-c", "core.autocrlf=false", "checkout", ds_cfg["commit"]], cwd=target_dir)
         if co.returncode != 0:
             # Try fetching the pinned commit explicitly (in case shallow mirror)
             run_git(["fetch", "origin", ds_cfg["commit"]], cwd=target_dir)
-            co = run_git(["checkout", ds_cfg["commit"]], cwd=target_dir)
+            co = run_git(["-c", "core.autocrlf=false", "checkout", ds_cfg["commit"]], cwd=target_dir)
             if co.returncode != 0:
                 print(f"[ERROR] git checkout {ds_cfg['commit']} failed:\n{co.stderr}", file=sys.stderr)
                 return False

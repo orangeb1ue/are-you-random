@@ -44,7 +44,7 @@ def main() -> None:
     loso_ord = loso_df.set_index("held_out_strategy").reindex(BOT_STRATEGY_ORDER).reset_index()
     x = np.arange(len(loso_ord))
     w = 0.21
-    ax.bar(x - 1.5 * w, loso_ord["indist_oof_acc"] * 100, w, color=PALETTE["navy"], alpha=0.90, label="同策略5折CV (LightGBM-Z3)")
+    ax.bar(x - 1.5 * w, loso_ord["indist_oof_acc"] * 100, w, color=PALETTE["navy"], alpha=0.90, label="同策略5折CV (固定参数)")
     ax.bar(x - 0.5 * w, loso_ord["loso_lgbm_acc"] * 100, w, color=PALETTE["blue"], alpha=0.92, label="跨策略LOSO (LightGBM-Z3)")
     ax.bar(x + 0.5 * w, loso_ord["loso_gru_acc"] * 100, w, color=PALETTE["teal"], alpha=0.88, label="跨策略LOSO (Causal-GRU)")
     ax.bar(x + 1.5 * w, loso_ord["ovmm_acc"] * 100, w, color=PALETTE["amber"], alpha=0.85, label="无训练在线个体 VMM")
@@ -59,7 +59,7 @@ def main() -> None:
     # Panel B: 4-Level Generalization Hierarchy (Accuracy + 95% CI)
     ax = axes[1]
     tier_labels = [
-        "L1 跨玩家\n(同策略 183人)",
+        "L1 跨玩家\n(固定参数 183人)",
         "L2 跨策略 LOSO\n(未见机器人 7折)",
         "L3 跨数据集零样本\n(人机→人人 53对)",
         "L4 人人博弈域内\n(5折配对CV 53对)",
@@ -217,25 +217,20 @@ def main() -> None:
         ("rt_peak_drop", "变点后骤降\nΔlog(RT) FarPost−Peak", 1.0),
     ]
     xd = np.arange(len(d_metrics))
-    bw2 = 0.34
-    s_vals = [did[k]["shift_mean"] * sc for k, _, sc in d_metrics]
-    c_vals = [did[k]["matched_ctrl_mc_mean"] * sc for k, _, sc in d_metrics]
-    ax.bar(xd - bw2 / 2, s_vals, bw2, color=PALETTE["blue"], alpha=0.90, label=f"行为突变组 (N={s9['behavioral_regime_shift_did']['n_shift']})")
-    ax.bar(xd + bw2 / 2, c_vals, bw2, color="#94A3B8", alpha=0.90, label=f"轮次匹配对照组 (N={s9['behavioral_regime_shift_did']['n_ctrl']})")
-    ax.axhline(0.0, color="#1E293B", lw=1.0)
-    for i, (k, _, _) in enumerate(d_metrics):
-        p_mw = did[k]["mannwhitney_p"]
-        p_lbl = f"p={p_mw:.1e}" if p_mw < 0.01 else f"p={p_mw:.2f} (n.s.)"
-        y_top = max(s_vals[i], c_vals[i], 0) + 0.035
-        y_bot = min(s_vals[i], c_vals[i], 0) - 0.045
-        y_pos_t = y_top if abs(s_vals[i]) >= abs(y_bot) or s_vals[i] >= 0 else y_bot
-        ax.text(i, y_top, p_lbl, ha="center", va="bottom", fontsize=7.8, fontweight="bold" if p_mw < 0.05 else "normal")
+    effects = np.array([did[k]["did_shift_minus_ctrl"] for k, _, _ in d_metrics])
+    lo = np.array([did[k]["ci95_lo"] for k, _, _ in d_metrics])
+    hi = np.array([did[k]["ci95_hi"] for k, _, _ in d_metrics])
+    ax.axhline(0, color=PALETTE["slate"], ls="--", lw=1)
+    ax.errorbar(xd, effects, yerr=[effects - lo, hi - effects], fmt="o", ms=7,
+                color=PALETTE["blue"], capsize=5, lw=1.8)
+    for i, value in enumerate(effects):
+        ax.text(i, hi[i] + 0.022, f"{value:+.3f}", ha="center", fontsize=9, fontweight="bold")
     ax.set_xticks(xd)
     ax.set_xticklabels([lbl for _, lbl, _ in d_metrics], fontsize=7.9)
-    ax.set_ylabel("窗口均值变化量 (比例 / Δlog RT)")
-    ax.set_ylim(-0.36, 0.45)
-    ax.set_title("(c) 行为突变变点 (Regime Shift) 轮次匹配 DiD 检验")
-    ax.legend(fontsize=7.8, loc="upper right")
+    ax.set_ylabel("净变化量（准确率比例或 Δlog RT）")
+    ax.set_ylim(min(lo) - 0.06, max(hi) + 0.10)
+    ax.set_xlim(-0.5, len(xd) - 0.5)
+    ax.set_title("(c) 轮次匹配 DiD 与玩家级 95% 置信区间")
 
     fig.suptitle("图13：S9 强化对照实验、多层级信号分解与行为突变轮次匹配 DiD 验证", fontsize=13.2, fontweight="bold", y=1.02)
     plt.tight_layout()

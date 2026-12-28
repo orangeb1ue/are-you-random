@@ -147,5 +147,47 @@
       "ttest_p": 2.639914702145836e-10,
       "frac_players_a_better": 0.9811320754716981
     }
+  },
+  "nested_oof": {
+    "n_samples": 54600,
+    "n_players": 183,
+    "accuracy": 0.7116117216117216,
+    "macro_precision": 0.7111037855347625,
+    "macro_recall": 0.711217949253379,
+    "macro_f1": 0.7111237020731197,
+    "log_loss": 0.6359683548757193,
+    "log_loss_bits": 0.9175083917415128,
+    "info_gain_bits_vs_uniform": 0.6674541089796436,
+    "brier_score": 0.36896658188796677,
+    "ece": 0.008180769914235848,
+    "player_acc_mean": 0.7115596009159605,
+    "player_acc_std": 0.16581987599629885,
+    "player_acc_median": 0.7114093959731543,
+    "player_acc_ci95_lo": 0.6877723694220672,
+    "player_acc_ci95_hi": 0.7351650460755839,
+    "player_ll_mean": 0.6360755367885979,
+    "player_ll_std": 0.3070423528908103,
+    "player_ll_ci95_lo": 0.590298173069512,
+    "player_ll_ci95_hi": 0.6819735902725567,
+    "player_brier_mean": 0.3690328455881865,
+    "player_brier_ci95_lo": 0.34304991905100074,
+    "player_brier_ci95_hi": 0.39769009308582015,
+    "confusion_matrix": [
+      [
+        12171,
+        2539,
+        2495
+      ],
+      [
+        2625,
+        12657,
+        2784
+      ],
+      [
+        2734,
+        2569,
+        14026
+      ]
+    ]
   }
 }

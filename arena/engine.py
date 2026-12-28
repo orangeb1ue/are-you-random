@@ -766,6 +766,8 @@ class ArenaSession:
         self.eta = eta
         self.share_alpha = share_alpha
         self.rng = np.random.default_rng()
+        self.peek_enabled = False
+        self.peeked_round = None
         self.is_preset_demo = False
         self.preset_label: Optional[str] = None
 
@@ -850,6 +852,12 @@ class ArenaSession:
             p = p_lgb
         return normalize_probs(p[None, :])[0]
 
+    def set_peek(self, enabled: bool) -> None:
+        """Hiding a revealed prediction cannot restore blind eligibility."""
+        self.peek_enabled = enabled
+        if enabled and self.pending.get("commit_hash"):
+            self.peeked_round = self.pending["round"]
+
     def _prepare_next_round(self) -> None:
         """Compute all model predictions & commit AI's move strictly BEFORE human chooses."""
         pre_preds, x_row, ref_move = self.hub.predict_pretrained(self.history)
@@ -899,6 +907,8 @@ class ArenaSession:
         commit_plain = f"round={len(self.history)+1}|bot_move={INT_TO_MOVE[bot_move]}|nonce={nonce}"
         commit_hash = hashlib.sha256(commit_plain.encode("utf-8")).hexdigest()[:16]
 
+        if self.peek_enabled:
+            self.peeked_round = len(self.history) + 1
         self.pending = {
             "round": len(self.history) + 1,
             "all_preds": all_preds,
@@ -1060,6 +1070,7 @@ class ArenaSession:
         outcome = compute_rps_outcome(human_move, bot_move)  # 2=human win, 1=tie, 0=human loss
         all_preds: Dict[str, np.ndarray] = pend["all_preds"]
         r_num = int(pend["round"])
+        teaching_peek = teaching_peek or self.peeked_round == r_num
         is_showdown = (self.phase == "showdown") or (self.mode != "learn_then_fight")
 
         # 1. Score all shadow models on this round (strictly out-of-sample!)
@@ -1075,6 +1086,16 @@ class ArenaSession:
             pred_h = int(np.argmax(p))
             hit = int(pred_h == human_move)
             ll = float(-np.log(np.clip(p[human_move], 1e-6, 1.0)))
+            round_model_eval[mid] = {
+                "probs": [round(float(x), 4) for x in p],
+                "pred_human": pred_h,
+                "hit": bool(hit),
+                "ll": round(ll, 4),
+            }
+
+            # Keep history and online adaptation for every move, but score only blind rounds.
+            if teaching_peek:
+                continue
             sim_bot_m, _ = choose_counter_move(p, policy=self.policy, rng=self.rng)
             sim_oc = compute_rps_outcome(human_move, sim_bot_m)  # human perspective
 
@@ -1098,13 +1119,6 @@ class ArenaSession:
             st["recent_hits"].append(hit)
             if len(st["recent_hits"]) > 15:
                 st["recent_hits"] = st["recent_hits"][-15:]
-
-            round_model_eval[mid] = {
-                "probs": [round(float(x), 4) for x in p],
-                "pred_human": pred_h,
-                "hit": bool(hit),
-                "ll": round(ll, 4),
-            }
 
         # 2. Herbster-Warmuth Fixed-Share online weight update AFTER observing true human_move
         expert_p_true = np.array(
@@ -1555,17 +1569,16 @@ class ArenaSession:
                 cum_net_bot += 1
             elif h["outcome"] == 2:
                 cum_net_bot -= 1
-            meta_hits_buf.append(1 if h["meta_pred_hit"] else 0)
-            active_hits_buf.append(1 if h["ai_predicted_correctly"] else 0)
-            w_meta = float(np.mean(meta_hits_buf[-10:]))
-            w_active = float(np.mean(active_hits_buf[-10:]))
+            if not h["teaching_peek"]:
+                meta_hits_buf.append(int(h["meta_pred_hit"]))
+                active_hits_buf.append(int(h["ai_predicted_correctly"]))
             trajectory.append(
                 {
                     "round": h["round"],
                     "phase": h["phase"],
                     "cum_net_bot": cum_net_bot,
-                    "rolling10_meta_acc": round(w_meta, 4),
-                    "rolling10_active_acc": round(w_active, 4),
+                    "rolling10_meta_acc": round(float(np.mean(meta_hits_buf[-10:])), 4) if meta_hits_buf else None,
+                    "rolling10_active_acc": round(float(np.mean(active_hits_buf[-10:])), 4) if active_hits_buf else None,
                     "rt_ms": h["rt_ms"],
                 }
             )
@@ -1603,6 +1616,8 @@ class ArenaSession:
             "learning_report": self.learning_report,
             "score": overall_score,
             "blind_score": tally(blind_items),
+            "blind_showdown_score": tally([h for h in showdown_items if not h["teaching_peek"]]),
+            "peek_enabled": self.peek_enabled,
             "peek_rounds": len(peek_items),
             "is_preset_demo": self.is_preset_demo,
             "preset_label": self.preset_label,
@@ -1613,9 +1628,12 @@ class ArenaSession:
                 "round": self.pending.get("round", 1),
                 "commit_hash": self.pending.get("commit_hash"),
                 "effective_model": self.pending.get("effective_model"),
-                "peek_probs": [round(float(x), 4) for x in self.pending.get("active_probs", [1 / 3] * 3)],
-                "peek_bot_move": int(self.pending.get("bot_move", 0)),
-                "peek_ev": [round(float(x), 4) for x in self.pending.get("bot_ev", [0, 0, 0])],
+                "revealed": bool(self.pending.get("commit_hash") and self.peeked_round == self.pending["round"]),
+                **({
+                    "peek_probs": [round(float(x), 4) for x in self.pending["active_probs"]],
+                    "peek_bot_move": int(self.pending["bot_move"]),
+                    "peek_ev": [round(float(x), 4) for x in self.pending["bot_ev"]],
+                } if self.peek_enabled and self.pending.get("commit_hash") else {}),
             },
             "leaderboard": self.get_leaderboard(),
             "meta_experts": self.meta_experts,

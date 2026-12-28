@@ -21,6 +21,12 @@ from arena.engine import (
 from arena.server import app
 
 
+def require_trained_models():
+    if __name__ != "__main__" and not (ROOT / "models/arena/arena_meta.json").is_file():
+        from unittest import SkipTest
+        raise SkipTest("Run python arena/train_arena_models.py for trained Arena tests")
+
+
 def test_acceptance_ev_example_and_explanation() -> None:
     """Verify §6.3 acceptance example: P(R,P,S)=[0.24, 0.37, 0.39] -> EV=[+0.02, -0.15, +0.13]."""
     probs = np.array([0.24, 0.37, 0.39], dtype=np.float64)
@@ -62,6 +68,7 @@ def test_rule_bot_exact_90_5_5_distribution() -> None:
 
 
 def test_session_states_0_1_12_20_and_finished() -> None:
+    require_trained_models()
     hub = ArenaModelHub()
 
     # 1. Zero-round & 1-round state
@@ -101,6 +108,7 @@ def test_session_states_0_1_12_20_and_finished() -> None:
     assert st20["next_round"]["commit_hash"] is None
     assert st20["peek_rounds"] == 1
     assert st20["blind_score"]["rounds"] == 19
+    assert all(row["n"] == 19 for row in st20["leaderboard"])
 
     # Attempt round 21 -> strictly blocked!
     r21 = s20.play_round(0)
@@ -110,6 +118,7 @@ def test_session_states_0_1_12_20_and_finished() -> None:
 
 
 def test_multiphase_and_l2_mimic_and_flask_api() -> None:
+    require_trained_models()
     hub = ArenaModelHub()
 
     # Learn-then-fight with L2 mimic warmup (5 rounds warmup + 3 rounds showdown)

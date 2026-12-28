@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib.util import find_spec
 import mimetypes
 import sys
 import threading
@@ -63,6 +64,10 @@ def serve_hand_model():
     return send_from_directory(MODELS_ARENA_DIR, "hand_landmarker.task", mimetype="application/octet-stream")
 
 
+def server_vision_available() -> bool:
+    return HAND_MODEL_PATH.is_file() and all(find_spec(mod) is not None for mod in ("cv2", "mediapipe"))
+
+
 @app.route("/api/vision/status", methods=["GET"])
 def api_vision_status():
     vendor_mjs = STATIC_DIR / "vendor" / "mediapipe" / "vision_bundle.mjs"
@@ -71,8 +76,9 @@ def api_vision_status():
     return jsonify(
         {
             "model_ready": HAND_MODEL_PATH.exists(),
-            "browser_runtime_ready": vendor_mjs.exists() and vendor_wasm.exists(),
-            "server_fallback_ready": HAND_MODEL_PATH.exists(),
+            "browser_runtime_ready": HAND_MODEL_PATH.is_file() and vendor_mjs.is_file()
+            and vendor_wasm.is_file() and vendor_wasm.with_suffix(".js").is_file(),
+            "server_fallback_ready": server_vision_available(),
             "gpu": vis.using_gpu,
             "device": vis.device_name,
         }
@@ -82,6 +88,8 @@ def api_vision_status():
 @app.route("/api/vision/detect", methods=["POST"])
 def api_vision_detect():
     """Ultra-fast GPU LiteRT HandLandmarker endpoint (accepts raw binary JPEG or JSON base64)."""
+    if not server_vision_available():
+        return jsonify(ok=False, error="Install the vision extra and fetch assets, or use browser WASM."), 503
     try:
         ct = (request.content_type or "").lower()
         if "image/" in ct or "octet-stream" in ct:
@@ -99,6 +107,8 @@ def api_vision_detect():
         with _vision_lock:
             res = get_vision().detect_from_data_url(str(img))
         return jsonify(res)
+    except (ImportError, OSError, RuntimeError) as exc:
+        return jsonify(ok=False, error=f"Server vision unavailable: {exc}"), 503
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
 
@@ -145,6 +155,21 @@ def api_session_state(sid: str):
     if not sess:
         return jsonify({"ok": False, "error": "Session not found"}), 404
     return jsonify({"ok": True, "state": sess.get_state()})
+
+
+@app.route("/api/session/<sid>/peek", methods=["POST"])
+def api_peek(sid: str):
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data.get("enabled"), bool):
+        return jsonify(ok=False, error="Expected a boolean enabled flag"), 400
+    with _lock:
+        sess = _sessions.get(sid)
+        if not sess:
+            return jsonify(ok=False, error="Session not found"), 404
+        if data.get("round") != sess.pending["round"] or not sess.pending.get("commit_hash"):
+            return jsonify(ok=False, error="Round no longer active", state=sess.get_state()), 409
+        sess.set_peek(data["enabled"])
+        return jsonify(ok=True, state=sess.get_state())
 
 
 @app.route("/api/session/<sid>/play", methods=["POST"])
@@ -268,11 +293,6 @@ def main() -> None:
         f"Ensemble Val H-vs-H Acc={hub.meta['val_metrics']['ensemble_z3_cal']['val_dyads_acc']:.2%}"
     )
     print(f"[RPS Arena] HandLandmarker model present: {HAND_MODEL_PATH.exists()}")
-    if HAND_MODEL_PATH.exists():
-        print("[RPS Arena] Pre-warming GPU HandLandmarker...")
-        vis = get_vision()
-        vis.ensure_loaded()
-        print(f"[RPS Arena] Vision engine ready: gpu={vis.using_gpu} device={vis.device_name}")
     print(f"[RPS Arena] Open http://{args.host}:{args.port} in your browser!")
     from werkzeug.serving import WSGIRequestHandler
     WSGIRequestHandler.protocol_version = "HTTP/1.1"

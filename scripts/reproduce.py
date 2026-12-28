@@ -13,14 +13,15 @@ Explicitly distinguishes four transparent reproduction tiers:
                & XAI (S5), figures (S6), deepening LOSO/moderation/controls/DiD (S9),
                S9 figures, and scientific verification. Supports --resume across stages.
 
-Every run records exact environment, config, git/data versions, command, timings, and
-outputs in `results/run_manifest.json`. Never reads private folders or fakes success
+The run manifest records environment, commands and timing. The stage cache records
+input and output hashes for verified reuse. Never reads private folders or fakes success
 using reference files.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import platform
 import subprocess
@@ -217,6 +218,130 @@ def run_smoke_mode() -> dict:
     return summary
 
 
+def fingerprint(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def stage_outputs(stage: str, tuning: str) -> list[str]:
+    """Required products, including inputs consumed only in later stages."""
+    if stage == "S1":
+        return [
+            f"data/processed/{cohort}_{suffix}"
+            for cohort in ("primary", "dyads")
+            for suffix in ("trials.parquet", "features_w10.parquet", "features_z3_w10.parquet",
+                           "players.csv", "splits.csv")
+        ] + ["results/s1_" + f for f in ("data_audit_and_features.json", "bot_strategy_summary.csv",
+                                         "player_eda_primary.csv", "player_eda_dyads.csv")]
+    if stage in ("S2", "S3a", "S3b"):
+        prefix = {"S2": "s2", "S3a": "s3a", "S3b": "s3"}[stage]
+        outputs = [f"results/preds/{prefix}_{split}_probs.npz" for split in ("val", "test")]
+        if stage == "S2":
+            return outputs + ["results/s2_baseline_and_default_ml.csv"]
+        if stage == "S3a":
+            outputs += ["results/s3a_tuned_ml.csv", "results/s3a_best_hyperparams.json"]
+            outputs += [f"models/{m}_tuned.joblib" for m in ("lr_z3", "lgbm_abs", "lgbm_z3", "xgb_abs", "xgb_z3")]
+            if tuning == "search":
+                outputs += [f"results/s3_{name}.csv" for name in (
+                    "tune_lr_z3", "tune_rf_z3", "optuna_lgbm_abs", "optuna_lgbm_z3", "optuna_xgb_abs", "optuna_xgb_z3")]
+            return outputs
+        return outputs + ["results/s3_tuned_ml_and_dl.csv", "results/s3_tuning_and_ensemble_meta.json",
+                          "results/s3_dl_histories.json"] + [
+            f"models/causal_{m}.pt" for m in ("gru_abs", "gru_z3", "lstm_z3", "transformer_abs", "transformer_z3")]
+    tables = {
+        "S4": "null_controls window_sweep feature_ablations all183_player_oof_metrics all183_by_bot_strategy dyads_external_validation paired_significance_tests nested_oof_folds",
+        "S5": "z3_sample_efficiency online_adaptation_trajectory aha_changepoints aha_aligned_trajectories info_theory_vs_ml_primary info_theory_dyads player_clusters cluster_summary shap_global_importance shap_group_shares",
+        "S9_loso": "loso_by_strategy generalization_hierarchy",
+        "S9_rest": "moderation_by_strategy strengthened_controls_raw strengthened_controls_summary regime_signal_decomposition",
+    }
+    extras = {
+        "S4": ["s4_summary_meta.json", "preds/s4_all183_oof_lgbm_z3.npz", "preds/s4_nested_oof.npz"],
+        "S5": ["s5_innovations_summary.json", "preds/s5_fixed_share_test.npz"],
+        "S9_loso": ["s9_loso_meta.json"],
+        "S9_rest": ["s9_deepening_summary.json"],
+    }
+    prefix = stage.split("_")[0].lower()
+    return [f"results/{prefix}_{name}.csv" for name in tables[stage].split()] + [
+        "results/" + name for name in extras[stage]]
+
+
+def run_pipeline(args, manifest: dict) -> None:
+    """Checkpoint each successful stage. A rerun invalidates all its dependants."""
+    cache_path = ROOT / "results" / "stage_cache.json"
+    cache = {}
+    if args.resume and cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+            if not isinstance(cache, dict):
+                cache = {}
+        except ValueError:
+            print("[RESUME] Unreadable stage cache, rebuilding.")
+    tuning = "fixed" if args.mode == "main" else "search"
+    sources = [*sorted((ROOT / "configs").glob("*.*")), *sorted((ROOT / "src").glob("*.py"))]
+    common = {str(p.relative_to(ROOT)): fingerprint(p) for p in sources}
+    manifest["input_hashes"] = common
+    completed = {}
+
+    def save_cache():
+        tmp = cache_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(completed, indent=2), encoding="utf-8")
+        tmp.replace(cache_path)
+
+    def stage(name, script, *flags):
+        script = "experiments/" + script + ".py"
+        cmd = [sys.executable, script, *flags]
+        key = {"cmd": cmd[1:], "inputs": common, "script": fingerprint(ROOT / script),
+               "environment": manifest["environment"]}
+        paths = stage_outputs(name, tuning)
+
+        def hashes():
+            return {p: fingerprint(ROOT / p) for p in paths
+                    if (ROOT / p).is_file() and (ROOT / p).stat().st_size}
+
+        old = cache.get(name)
+        if (isinstance(old, dict) and old.get("key") == key
+                and isinstance(old.get("outputs"), dict) and set(old["outputs"]) == set(paths)
+                and old["outputs"] == hashes()):
+            print(f"[RESUME] {name} inputs and outputs verified.")
+            manifest["steps"].append({"step": name, "cmd": cmd, "status": "reused"})
+            completed[name] = old
+            return
+        cache.clear()
+        save_cache()  # invalidate before execution, including interrupted runs
+        manifest["steps"].append(run_step(name, cmd, ROOT))
+        outputs = hashes()
+        missing = sorted(set(paths) - outputs.keys())
+        if missing:
+            raise RuntimeError(f"{name} missing outputs: {missing}")
+        completed[name] = {"key": key, "outputs": outputs}
+        save_cache()
+
+    def run(name, script, *flags):
+        manifest["steps"].append(run_step(name, [sys.executable, "experiments/" + script + ".py", *flags], ROOT))
+
+    stage("S1", "run_s1_data_eda")
+    stage("S2", "run_s2_baselines_and_ml")
+    if args.mode == "baseline":
+        return
+    for part, name in [("ml", "S3a"), ("dl", "S3b")]:
+        stage(name, "run_s3_tuning_and_dl", "--part", part, "--tuning-mode", tuning)
+    if args.mode == "main":
+        run("verify_core_integrity", "verify_reproducibility", "--allow-partial")
+        return
+    stage("S4", "run_s4_ablations_and_stats")
+    stage("S5", "run_s5_innovations_and_xai")
+    if not args.skip_figures:
+        run("S6_figures", "run_s6_figures")
+    stage("S9_loso", "run_s9_deepening", "--part", "loso")
+    stage("S9_rest", "run_s9_deepening", "--part", "rest")
+    if not args.skip_figures:
+        run("S9_figures", "run_s9_figures")
+    run("verify_full_integrity", "verify_reproducibility", *([] if args.skip_figures else ["--check-figures"]))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Reproduce Are-You-Really-Random experiments.")
     parser.add_argument(
@@ -226,7 +351,7 @@ def main() -> int:
         help="smoke (synthetic), baseline (S1-S2), main (S1-S3 fixed hyperparams), full (S1-S9 fresh search).",
     )
     parser.add_argument("--local-mirror", type=Path, default=None, help="Optional local mirror dir for download_data.py.")
-    parser.add_argument("--resume", action="store_true", help="Skip stages whose primary outputs already exist.")
+    parser.add_argument("--resume", action="store_true", help="Reuse compatible stages with complete, unchanged outputs.")
     parser.add_argument("--skip-figures", action="store_true", help="In full mode, skip figure generation (S6/S9-fig).")
     args = parser.parse_args()
 
@@ -258,72 +383,11 @@ def main() -> int:
         data_cmd += ["--local-mirror", str(args.local_mirror)]
     manifest["steps"].append(run_step("data_verify_or_fetch", data_cmd, ROOT))
 
-    def should_skip(marker: Path) -> bool:
-        return bool(args.resume and marker.exists() and marker.stat().st_size > 0)
-
-    # S1: Data cleaning, splitting, causal feature engineering
-    if not should_skip(res_dir / "s1_data_audit_and_features.json"):
-        manifest["steps"].append(run_step("S1_data_eda", [py, "experiments/run_s1_data_eda.py"], ROOT))
-    else:
-        print("[RESUME] Skipping S1 (s1_data_audit_and_features.json exists).")
-
-    # S2: 19 baselines + default ML
-    if not should_skip(res_dir / "s2_baseline_and_default_ml.csv"):
-        manifest["steps"].append(run_step("S2_baselines_and_ml", [py, "experiments/run_s2_baselines_and_ml.py"], ROOT))
-    else:
-        print("[RESUME] Skipping S2 (s2_baseline_and_default_ml.csv exists).")
-
-    if args.mode == "baseline":
-        manifest["total_elapsed_sec"] = round(time.perf_counter() - t_start, 2)
-        with open(res_dir / "run_manifest.json", "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2, ensure_ascii=False)
-        print(f"\n[REPRODUCE] baseline mode completed in {manifest['total_elapsed_sec']:.1f}s.")
-        return 0
-
-    # S3: Tuned ML + Deep Sequence Models + Calibrated Ensemble
-    s3_tuning = "fixed" if args.mode == "main" else "search"
-    if not should_skip(res_dir / "s3a_tuned_ml.csv"):
-        manifest["steps"].append(
-            run_step("S3a_tuned_ml", [py, "experiments/run_s3_tuning_and_dl.py", "--part", "ml", "--tuning-mode", s3_tuning], ROOT)
-        )
-    if not should_skip(res_dir / "s3_tuned_ml_and_dl.csv"):
-        manifest["steps"].append(
-            run_step("S3b_deep_and_ensemble", [py, "experiments/run_s3_tuning_and_dl.py", "--part", "dl", "--tuning-mode", s3_tuning], ROOT)
-        )
-
-    if args.mode == "main":
-        manifest["steps"].append(
-            run_step("verify_core_integrity", [py, "experiments/verify_reproducibility.py", "--allow-partial"], ROOT)
-        )
-        manifest["total_elapsed_sec"] = round(time.perf_counter() - t_start, 2)
-        with open(res_dir / "run_manifest.json", "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2, ensure_ascii=False)
-        print(f"\n[REPRODUCE] main mode completed in {manifest['total_elapsed_sec']:.1f}s.")
-        return 0
-
-    # Full mode: S4 -> S5 -> S6 -> S9 -> S9 figures -> verify
-    if not should_skip(res_dir / "s4_paired_significance_tests.csv"):
-        manifest["steps"].append(run_step("S4_ablations_and_stats", [py, "experiments/run_s4_ablations_and_stats.py"], ROOT))
-    if not should_skip(res_dir / "s5_innovations_summary.json"):
-        manifest["steps"].append(run_step("S5_innovations_and_xai", [py, "experiments/run_s5_innovations_and_xai.py"], ROOT))
-    if not args.skip_figures:
-        manifest["steps"].append(run_step("S6_figures", [py, "experiments/run_s6_figures.py"], ROOT))
-    if not should_skip(res_dir / "s9_loso_meta.json"):
-        manifest["steps"].append(run_step("S9_loso", [py, "experiments/run_s9_deepening.py", "--part", "loso"], ROOT))
-    if not should_skip(res_dir / "s9_deepening_summary.json"):
-        manifest["steps"].append(run_step("S9_rest", [py, "experiments/run_s9_deepening.py", "--part", "rest"], ROOT))
-    if not args.skip_figures:
-        manifest["steps"].append(run_step("S9_figures", [py, "experiments/run_s9_figures.py"], ROOT))
-
-    verify_cmd = [py, "experiments/verify_reproducibility.py"]
-    if not args.skip_figures:
-        verify_cmd.append("--check-figures")
-    manifest["steps"].append(run_step("verify_full_integrity", verify_cmd, ROOT))
-
+    run_pipeline(args, manifest)
     manifest["total_elapsed_sec"] = round(time.perf_counter() - t_start, 2)
     with open(res_dir / "run_manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
-    print(f"\n[REPRODUCE] full mode completed in {manifest['total_elapsed_sec']:.1f}s.")
+    print(f"\n[REPRODUCE] {args.mode} mode completed in {manifest['total_elapsed_sec']:.1f}s.")
     return 0
 
 

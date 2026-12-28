@@ -16,10 +16,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    import cv2  # optional: only needed if local Python server-side vision fallback is explicitly enabled
-except ImportError:
-    cv2 = None
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,6 +238,7 @@ class ServerHandDetector:
 
         h, w = rgb.shape[:2]
         py, px = int(h * 0.18), int(w * 0.18)
+        import cv2
         padded = cv2.copyMakeBorder(rgb, py, py, px, px, cv2.BORDER_REPLICATE)
         mp_pad = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=padded)
         res_pad = self._img_lm.detect(mp_pad)
@@ -258,8 +255,7 @@ class ServerHandDetector:
         return out
 
     def detect_from_jpeg_bytes(self, raw_bytes: bytes) -> Dict[str, Any]:
-        if cv2 is None:
-            return {"ok": False, "hand_found": False, "error": "Optional opencv-python is not installed; use browser WASM or manual keys 1/2/3.", "move": None, "label": "none", "confidence": 0.0, "landmarks": []}
+        import cv2
         self.ensure_loaded()
         t0 = time.perf_counter()
         arr = np.frombuffer(raw_bytes, dtype=np.uint8)

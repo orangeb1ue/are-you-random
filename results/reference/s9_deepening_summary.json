@@ -372,34 +372,37 @@
     "n_shift": 66,
     "n_ctrl": 117,
     "median_tau": 77.0,
+    "matching": "all_control_by_shift_pairs",
+    "prediction_source": "s4_nested_oof",
+    "bootstrap_resamples": 2000,
     "did_tests": {
       "acc_jump": {
-        "shift_mean": 0.3344035185946951,
-        "matched_ctrl_mc_mean": 0.030381196766167393,
-        "did_shift_minus_ctrl": 0.3040223218285277,
-        "welch_t_p": 1.2535521346299736e-15,
-        "mannwhitney_p": 1.2365477208360639e-14
+        "shift_mean": 0.33942537582243465,
+        "matched_ctrl_mean": 0.030897954734814038,
+        "did_shift_minus_ctrl": 0.30852742108762066,
+        "ci95_lo": 0.26152386702939096,
+        "ci95_hi": 0.35684953012379156
       },
       "rt_pre_post_diff": {
         "shift_mean": -0.07405303725528495,
-        "matched_ctrl_mc_mean": -0.06695549057468235,
-        "did_shift_minus_ctrl": -0.007097546680602598,
-        "welch_t_p": 0.2227838238245646,
-        "mannwhitney_p": 0.07507401309383777
+        "matched_ctrl_mean": -0.06612795708228873,
+        "did_shift_minus_ctrl": -0.007925080172996202,
+        "ci95_lo": -0.07135031103060974,
+        "ci95_hi": 0.05632212134803462
       },
       "rt_peak_rise": {
         "shift_mean": 0.10080996214412459,
-        "matched_ctrl_mc_mean": -0.08365542224272753,
-        "did_shift_minus_ctrl": 0.18446538438685212,
-        "welch_t_p": 0.026374590250399177,
-        "mannwhitney_p": 0.08404178195414054
+        "matched_ctrl_mean": -0.08458990584007195,
+        "did_shift_minus_ctrl": 0.18539986798419655,
+        "ci95_lo": 0.10646158576859842,
+        "ci95_hi": 0.26725798113971677
       },
       "rt_peak_drop": {
         "shift_mean": -0.2258757210535429,
-        "matched_ctrl_mc_mean": -0.029853421940028865,
-        "did_shift_minus_ctrl": -0.19602229911351404,
-        "welch_t_p": 0.000803760746619578,
-        "mannwhitney_p": 0.00016855960155716718
+        "matched_ctrl_mean": -0.028885802656219907,
+        "did_shift_minus_ctrl": -0.19698991839732297,
+        "ci95_lo": -0.2925807526475791,
+        "ci95_hi": -0.1108918468823507
       }
     },
     "survey_validation": {
@@ -422,7 +425,7 @@
         "ctrl_n": 102,
         "shift_mean": 5.344827586206897,
         "ctrl_mean": 4.53921568627451,
-        "mannwhitney_p": 0.006512946648245972
+        "mannwhitney_p": 0.006512946648245973
       },
       "survey_q3": {
         "shift_n": 58,
