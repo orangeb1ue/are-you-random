@@ -1,19 +1,12 @@
-# are-you-random (Are You Really Random?)
+# Are You Really Random? Predicting Human Decisions in Rock-Paper-Scissors
 
-**100 Rocks, 100 Papers, 100 Scissors—yet the next move can still be highly predictable.**  
-*Strictly causal sequential machine learning, Mod-3 (Z₃) cyclic relative encoding, and a full-strength local Python human-vs-AI Arena for studying predictability and strategic adaptation in Rock-Paper-Scissors.*
+[简体中文](README.zh-CN.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
 
-[中文文档 (简体中文)](README.zh-CN.md) · [Core Results](#core-results-protocols-strictly-separated) · [Reproduce Research](#reproducing-the-research) · [Run Local Full Arena](#running-the-local-full-python-arena) · [MIT License](LICENSE)
+## Study overview
 
-[Download the Player A demo](https://github.com/orangeb1ue/are-you-random/releases/download/v1.0.1/player-a.html) and open `player-a.html` in your browser. Guess the 21st move in this offline, Chinese-language example. Live AI matches require the local Arena below.
+We analyzed **86,552 valid moves from 289 participants** to examine how individual preferences, move order and opponent strategy affect the predictability of the next move.
 
-![are-you-random Local Full Python AI Arena (English UI)](figures/arena_preview_en.png)
-
----
-
-## Core Question & Two Project Components
-
-Humans struggle to generate independent random sequences even when their marginal counts look nearly uniform (`1.525 / 1.585 bits` in human-vs-bot play; `1.565 bits` in human-vs-human play). Across two public behavioral datasets (**289 real humans, 86,552 valid moves**), this repository isolates how much predictability comes from marginal bias, sequential inertia, and strategic adaptation—combining a fully reproducible offline ML benchmark with a full-strength local Python interactive arena:
+The six-model ensemble predicted **73.45%** of moves correctly for 37 held-out players facing bots. A LightGBM model trained only on human–bot games achieved **49.12%** accuracy when applied directly to 53 human pairs. Both evaluations used recorded games.
 
 | Dimension | A. Offline Research Pipeline (`experiments/`) | B. Local Full Python AI Arena (`arena/`) |
 | :--- | :--- | :--- |
@@ -22,7 +15,7 @@ Humans struggle to generate independent random sequences even when their margina
 | **Data & Split** | Player-grouped `109 / 37 / 37` (`hm_rps_public`, 54,600 eval rounds) & dyad-grouped 53 pairs (`rps-dyads`, 31,669 rounds); scored `t >= 2` | Combined 289 humans (`82/18` player/dyad-grouped split); 5 interactive modes scored from Round 1 |
 | **Scope** | Next-move prediction on recorded games | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
 
-> **Important boundary**: Offline replay accuracy (`73.45%` / `49.12%`) is NOT live adversarial win rate. Live humans counter-adapt when predicted, and expected-net-score decision making (`+1` win / `0` tie / `-1` loss) can rationally play a move that predicts accurately yet ties (e.g., at `P(R,P,S) = [24%, 37%, 39%]`, Scissors yields highest EV `+0.13` vs. Rock `+0.02`).
+> **Interpreting accuracy**　Offline accuracy measures how often the model predicts the next move correctly. Live win rates also depend on how the bot responds and how the player adapts.
 
 ---
 
@@ -34,7 +27,7 @@ All numbers below are synchronized directly from audited aggregate files under [
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | Primary Test (37 unseen players) | Uniform Random (theoretical) | 11,033 | 33.33% | 1.0986 | Exact analytical expectation (ln 3) |
 | Primary Test (37 unseen players) | Player Online Frequency | 11,033 | 38.14% | 1.0678 | Marginal personal move counts only |
-| Primary Test (37 unseen players) | Simple Shift+1 Rule (post-hoc ref) | 11,033 | 44.59% | — | `4,920 / 11,033` (teaching reference; `295/299` on Val case Player A) |
+| Primary Test (37 unseen players) | Simple Shift+1 Rule (post-hoc ref) | 11,033 | 44.59% | — | `4,920 / 11,033` correct predictions |
 | Primary Test (37 unseen players) | Markov-2 (Joint Own+Opp) | 11,033 | 66.09% | 0.7735 | `+19.62 pp` jump over Markov-1 (`46.47%`) |
 | Primary Test (37 unseen players) | Causal-GRU (Absolute 27-d) | 11,033 | 72.07% | 0.6242 | Raw sequence only, zero hand-crafted features |
 | Primary Test (37 unseen players) | LightGBM-Z₃ (Optuna Tuned) | 11,033 | 73.23% | 0.5996 | `8,079 / 11,033`, 243 causal relative features |
@@ -99,6 +92,8 @@ python -m pytest -q
 ---
 
 ## Running the Local Full Python Arena
+
+![are-you-random Local Full Python AI Arena (English UI)](figures/arena_preview_en.png)
 
 Pretrained arena weights (`models/arena/`) are excluded from Git and trained cleanly from the pinned public datasets:
 
