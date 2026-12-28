@@ -1,0 +1,2524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Are You Really Random? · RPS AI Arena</title>
+<style>
+  :root {
+    --bg: #F6F3EC;
+    --bg-elev: #FFFFFF;
+    --bg-soft: #EFEAE0;
+    --border: #E2DBD0;
+    --border-strong: #CEC5B6;
+    --ink: #171B22;
+    --ink-muted: #5A6270;
+    --ink-faint: #8A92A0;
+    --coral: #C94A38;
+    --coral-soft: #FBECE9;
+    --coral-border: #E8B9B1;
+    --teal: #0F826A;
+    --teal-soft: #E8F5F1;
+    --teal-border: #ABD8CE;
+    --gold: #C48917;
+    --gold-soft: #FBF4E3;
+    --gold-border: #E8D29D;
+    --cobalt: #2D5DA1;
+    --cobalt-soft: #EDF3FB;
+    --dark-bar: #161A20;
+    --shadow: 0 1px 3px rgba(23, 27, 34, 0.04), 0 6px 20px rgba(23, 27, 34, 0.04);
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Header */
+  .topbar {
+    background: var(--dark-bar);
+    color: #F4F1EA;
+    padding: 9px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: #222832;
+    border: 1px solid rgba(255,255,255,0.12);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand h1 { font-size: 14.5px; font-weight: 700; letter-spacing: -0.02em; color: #FAF8F4; }
+  .brand-sub { font-size: 10.5px; color: #9DA5B4; letter-spacing: 0.01em; }
+
+  .mode-tabs {
+    display: flex; gap: 2px; background: rgba(255,255,255,0.06);
+    padding: 3px; border-radius: 9px; flex-wrap: wrap;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .mode-tab {
+    border: none; background: transparent; color: #B8C0CE;
+    padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+  }
+  .mode-tab:hover { color: #FFF; background: rgba(255,255,255,0.08); }
+  .mode-tab.active { background: #FAF8F4; color: var(--ink); }
+
+  .header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .toggle-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 10px; border-radius: 7px;
+    background: rgba(255,255,255,0.06); color: #D3D8E2;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.12);
+    transition: all 0.15s; user-select: none;
+  }
+  .toggle-pill:hover { background: rgba(255,255,255,0.12); color: #FFF; }
+  .toggle-pill.on { background: #EAE4D7; color: var(--ink); border-color: #EAE4D7; }
+  .toggle-pill.cam-on { background: var(--teal); color: #FFF; border-color: var(--teal); }
+  .btn-ghost {
+    border: 1px solid rgba(255,255,255,0.16); background: transparent; color: #E8E4DC;
+    padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,0.1); color: #FFF; }
+
+  /* Config Strip */
+  .config-strip { max-width: 1380px; margin: 12px auto 0; padding: 0 20px; }
+  .config-card {
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; box-shadow: var(--shadow);
+  }
+  .config-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .field { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); font-weight: 600; }
+  .field select, .field input[type="number"] {
+    border: 1px solid var(--border-strong); background: #FCFBF8; color: var(--ink);
+    padding: 5px 9px; border-radius: 7px; font-size: 12px; font-weight: 600; outline: none;
+  }
+  .field select:focus, .field input:focus { border-color: var(--ink); }
+
+  .btn-primary {
+    border: 1px solid var(--ink); background: var(--ink); color: #FAF8F4;
+    padding: 6px 13px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s, opacity 0.14s;
+  }
+  .btn-primary:hover { background: #2C3340; }
+  .btn-secondary {
+    border: 1px solid var(--border-strong); background: #FFFFFF; color: var(--ink);
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s, border-color 0.14s;
+    text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn-secondary:hover:not(:disabled) { background: var(--bg-soft); border-color: #B4A997; }
+  .btn-secondary:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-accent {
+    border: 1px solid var(--coral); background: var(--coral); color: #FFF;
+    padding: 6px 13px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s;
+  }
+  .btn-accent:hover { background: #B33D2C; }
+  .btn-teal {
+    border: 1px solid var(--teal); background: var(--teal); color: #FFF;
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.14s;
+  }
+  .btn-teal:hover { background: #0C6D59; }
+
+  /* Main Grid */
+  .main-grid {
+    max-width: 1380px; margin: 12px auto 28px; padding: 0 20px;
+    display: grid; grid-template-columns: minmax(0, 1.24fr) minmax(0, 0.96fr);
+    gap: 14px; align-items: start;
+  }
+  @media (max-width: 1080px) { .main-grid { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+
+  .card {
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 15px 17px; box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .card-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 600; padding: 2px 9px;
+    border-radius: 999px; background: var(--bg-soft); color: var(--ink-muted);
+    border: 1px solid transparent;
+  }
+  .pill.teal { background: var(--teal-soft); color: var(--teal); border-color: var(--teal-border); }
+  .pill.coral { background: var(--coral-soft); color: var(--coral); border-color: var(--coral-border); }
+  .pill.cobalt { background: var(--cobalt-soft); color: var(--cobalt); border-color: #C7D8EE; }
+  .pill.amber { background: var(--gold-soft); color: #9A690E; border-color: var(--gold-border); }
+
+  /* Phase Banner */
+  .phase-banner {
+    border-radius: var(--radius); padding: 10px 15px; display: flex; flex-direction: column; gap: 6px;
+    border: 1px solid var(--border); background: #FCFBF8;
+  }
+  .phase-banner.learning { background: #F4F7FC; border-color: #CBD9EE; }
+  .phase-banner.showdown { background: #FDF6F4; border-color: var(--coral-border); }
+  .phase-banner.randomness { background: #F2FAF8; border-color: var(--teal-border); }
+  .progress-track { height: 6px; border-radius: 999px; background: rgba(23,27,34,0.08); overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 999px; background: var(--ink); transition: width 0.25s ease; }
+
+  .gauntlet-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 680px) { .gauntlet-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .g-stage { border: 1px solid var(--border); border-radius: 8px; padding: 6px 5px; background: #FFF; text-align: center; font-size: 11px; min-width: 0; }
+  .g-stage.current { border-color: var(--coral); background: var(--coral-soft); }
+  .g-stage.done { background: var(--bg-soft); }
+  .g-stage .g-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-stage .g-score { font-size: 10.5px; color: var(--ink-muted); margin-top: 2px; }
+  .table-scroll { width: 100%; overflow-x: auto; }
+
+  /* Classroom Mode (fits 1280x720 cleanly without scrolling) */
+  body.classroom-mode .topbar { padding: 7px 18px; }
+  body.classroom-mode .config-strip { margin-top: 8px; }
+  body.classroom-mode .config-card { padding: 7px 12px; }
+  body.classroom-mode .main-grid { margin: 8px auto 14px; gap: 10px; }
+  body.classroom-mode .col { gap: 9px; }
+  body.classroom-mode:not(.classroom-expanded) .main-grid { grid-template-columns: 1fr; max-width: 1060px; }
+  body.classroom-mode:not(.classroom-expanded) .analysis-col,
+  body.classroom-mode:not(.classroom-expanded) .analysis-extra { display: none; }
+  body.classroom-mode .card { padding: 11px 15px; }
+  body.classroom-mode .last12-bar { padding: 5px 10px; margin-bottom: 8px; }
+  body.classroom-mode .scoreboard { padding: 8px 16px; margin-bottom: 8px; }
+  body.classroom-mode .score-num { font-size: 30px; }
+  body.classroom-mode .clash-stage { padding: 12px 16px; min-height: 126px; margin-bottom: 8px; }
+  body.classroom-mode .hand-circle { width: 68px; height: 68px; }
+  body.classroom-mode .commit-bar { padding: 6px 12px; margin-bottom: 8px; }
+  body.classroom-mode .move-btn { padding: 8px 10px; gap: 3px; }
+  body.classroom-mode .controls-header { margin-bottom: 6px; }
+  body.classroom-mode .phase-banner { padding: 7px 13px; gap: 2px; }
+  body.classroom-mode:not(.classroom-expanded) #phaseDesc { display: none; }
+
+  /* Last-12 compact move track */
+  .last12-bar {
+    display: flex; align-items: center; gap: 5px; flex-wrap: nowrap;
+    overflow-x: auto; padding: 6px 10px; margin-bottom: 10px;
+    background: #FAF8F3; border: 1px solid var(--border); border-radius: 9px;
+    scrollbar-width: none;
+  }
+  .last12-bar::-webkit-scrollbar { display: none; }
+  .last12-lbl { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; flex-shrink: 0; margin-right: 4px; }
+  .m12-pill {
+    display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: opacity 0.12s; border: 1px solid transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .m12-pill:hover { opacity: 0.85; }
+  .m12-r { background: var(--coral-soft); color: var(--coral); border-color: var(--coral-border); }
+  .m12-p { background: var(--teal-soft); color: var(--teal); border-color: var(--teal-border); }
+  .m12-s { background: var(--gold-soft); color: #96660C; border-color: var(--gold-border); }
+  .m12-hit { font-size: 9.5px; opacity: 0.85; }
+
+  /* Decision Explainer */
+  .why-panel {
+    margin-bottom: 10px; border: 1px solid #C7D8EE; background: #F8FAFD;
+    border-radius: 10px; padding: 11px 14px; display: none;
+  }
+  .why-panel.open { display: block; }
+  .why-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+  .why-summary { font-size: 12.5px; color: var(--ink); line-height: 1.55; margin-bottom: 8px; }
+  .ev-table { width: 100%; border-collapse: collapse; font-size: 12px; background: #FFF; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); }
+  .ev-table th, .ev-table td { padding: 5px 8px; text-align: center; border-bottom: 1px solid #EFECE3; }
+  .ev-table th { background: var(--bg-soft); color: var(--ink-muted); font-size: 11px; font-weight: 600; }
+  .ev-table tr.ev-chosen { background: var(--teal-soft); font-weight: 700; }
+
+  .obs-box {
+    background: #FAF8F3; border: 1px solid var(--border); border-radius: 9px;
+    padding: 8px 11px; font-size: 12px; color: var(--ink); margin-bottom: 10px; line-height: 1.5;
+  }
+  .finish-actions { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .commit-bar.finished-bar { background: var(--teal-soft); border-style: solid; border-color: var(--teal-border); color: #0B5C4B; }
+  .research-diff-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  .research-diff-table th, .research-diff-table td { padding: 5px 6px; border-bottom: 1px solid #EFECE3; text-align: left; vertical-align: top; }
+  .research-diff-table th { color: var(--ink-muted); font-size: 11px; }
+
+  /* Webcam Studio Panel */
+  .cam-studio {
+    border: 1px solid #2A3444;
+    background: #141922;
+    color: #F4F6FA;
+    border-radius: 11px;
+    padding: 13px 14px;
+    margin-bottom: 12px;
+    display: none;
+  }
+  .cam-studio.open { display: block; }
+  .cam-layout { display: grid; grid-template-columns: minmax(220px, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: center; }
+  @media (max-width: 680px) { .cam-layout { grid-template-columns: 1fr; } }
+  .cam-viewport {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    border-radius: 9px; overflow: hidden; background: #0B0F17;
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  .cam-viewport video { width: 100%; height: 100%; object-fit: fill; transform: scaleX(-1); display: block; }
+  .cam-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .cam-badge-tl {
+    position: absolute; top: 8px; left: 8px;
+    background: rgba(15,20,30,0.82); color: #E2E8F0; font-size: 11px; font-weight: 600;
+    padding: 3px 9px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #10B981; }
+  .cam-countdown-overlay {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(11, 15, 23, 0.48); pointer-events: none;
+  }
+  .cam-countdown-overlay.active { display: flex; }
+  .cd-big { font-size: 46px; font-weight: 800; color: #FFF; letter-spacing: 0.04em; }
+  .cd-sub { font-size: 12px; font-weight: 600; color: #E2E8F0; background: rgba(15,20,30,0.8); padding: 3px 10px; border-radius: 6px; margin-top: 4px; }
+  .cam-hud { display: flex; flex-direction: column; gap: 10px; }
+  .cam-gesture-card {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 9px; padding: 10px 12px; display: flex; align-items: center; gap: 12px;
+  }
+  .hold-ring {
+    width: 54px; height: 54px; border-radius: 50%; flex-shrink: 0;
+    background: conic-gradient(#0F826A calc(var(--hold, 0) * 1%), rgba(255,255,255,0.14) 0);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .hold-ring-inner {
+    width: 44px; height: 44px; border-radius: 50%; background: #141922;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cam-mode-pills { display: flex; gap: 4px; background: rgba(255,255,255,0.07); padding: 3px; border-radius: 8px; }
+  .cam-mode-btn {
+    flex: 1; border: none; background: transparent; color: #CBD5E1;
+    padding: 5px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .cam-mode-btn.active { background: #FAF8F4; color: var(--ink); }
+  .cam-controls-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cam-auto-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #CBD5E1; font-weight: 600; cursor: pointer; }
+  .cam-tip { font-size: 11.5px; color: #94A3B8; line-height: 1.45; }
+
+  /* Scoreboard & Editorial Duel Stage */
+  .scoreboard {
+    display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center;
+    background: #FAF8F3; border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 16px; margin-bottom: 11px;
+  }
+  .score-side { display: flex; flex-direction: column; gap: 2px; }
+  .score-side.right { text-align: right; }
+  .score-label { font-size: 11px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .score-num {
+    font-size: 34px; font-weight: 800; line-height: 1.05;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+  }
+  .score-num.human { color: var(--teal); }
+  .score-num.ai { color: var(--coral); }
+  .score-center {
+    text-align: center; padding: 0 18px;
+    border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+  }
+  .score-round { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .score-meta { font-size: 11.5px; color: var(--ink-muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .streak-strip {
+    display: none; align-items: center; justify-content: center; gap: 8px;
+    padding: 5px 12px; border-radius: 8px; margin-bottom: 9px;
+    font-size: 12px; font-weight: 600;
+  }
+  .streak-strip.show { display: flex; }
+  .streak-strip.human-hot { background: var(--teal-soft); color: var(--teal); border: 1px solid var(--teal-border); }
+  .streak-strip.ai-hot { background: var(--coral-soft); color: var(--coral); border: 1px solid var(--coral-border); }
+
+  .clash-stage {
+    position: relative;
+    display: grid; grid-template-columns: 1fr 1.3fr 1fr; align-items: center; gap: 12px;
+    padding: 16px 18px; border-radius: 11px;
+    background: #FCFBF8;
+    border: 1.5px solid var(--border);
+    margin-bottom: 10px; min-height: 148px;
+    overflow: hidden;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .clash-stage.fx-win { border-color: var(--teal-border); background: #F4FBF8; }
+  .clash-stage.fx-loss { border-color: var(--coral-border); background: #FDF6F5; }
+  .clash-stage.fx-tie { border-color: var(--gold-border); background: #FDFBF3; }
+
+  #fxCanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+
+  .hand-box { display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; z-index: 2; }
+  .hand-circle {
+    width: 78px; height: 78px; border-radius: 50%;
+    background: #FFFFFF;
+    border: 1.5px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.18s, border-color 0.18s, opacity 0.18s;
+  }
+  .hand-circle.winner { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(15,130,106,0.12); transform: scale(1.04); }
+  .hand-circle.ai-winner { border-color: var(--coral); box-shadow: 0 0 0 4px rgba(201,74,56,0.12); transform: scale(1.04); }
+  .hand-circle.loser { opacity: 0.6; transform: scale(0.95); }
+  .hand-circle.bobbing { animation: handBob 0.42s ease-in-out infinite alternate; }
+  @keyframes handBob { from { transform: translateY(-6px); } to { transform: translateY(5px); } }
+
+  .hand-tag { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .hand-sub { font-size: 11px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+  .float-delta { position: absolute; top: -4px; right: 16px; font-size: 14px; font-weight: 800; pointer-events: none; opacity: 0; }
+  .float-delta.fly { animation: floatUp 0.8s ease-out forwards; }
+  @keyframes floatUp { 0% { opacity: 1; transform: translateY(4px); } 100% { opacity: 0; transform: translateY(-20px); } }
+
+  .verdict-box { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 7px; position: relative; z-index: 2; }
+  .verdict-badge {
+    font-size: 14.5px; font-weight: 700; padding: 5px 15px; border-radius: 999px;
+    background: var(--bg-soft); color: var(--ink); letter-spacing: 0.01em;
+  }
+  .verdict-badge.win { background: var(--teal); color: #FFF; }
+  .verdict-badge.loss { background: var(--coral); color: #FFF; }
+  .verdict-badge.tie { background: var(--gold); color: #FFF; }
+  .verdict-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); min-height: 16px; }
+
+  .prob-mini-wrap {
+    width: 100%; max-width: 260px; background: #FFFFFF;
+    border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; font-size: 11px;
+  }
+  .prob-mini-title { display: flex; justify-content: space-between; color: var(--ink-muted); font-weight: 600; margin-bottom: 5px; }
+  .prob-bar-3 {
+    display: flex; height: 15px; border-radius: 5px; overflow: hidden;
+    font-size: 10px; font-weight: 700; color: #FFF; font-variant-numeric: tabular-nums;
+  }
+  .prob-seg { display: flex; align-items: center; justify-content: center; transition: width 0.25s ease; overflow: hidden; white-space: nowrap; }
+  .seg-r { background: var(--coral); }
+  .seg-p { background: var(--teal); }
+  .seg-s { background: var(--gold); }
+
+  /* Commit bar */
+  .commit-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 12px; border-radius: 9px; background: #FAF8F3;
+    border: 1px solid var(--border); font-size: 12px; color: var(--ink-muted);
+    margin-bottom: 10px; flex-wrap: wrap;
+  }
+  .commit-bar.peek-active { background: var(--gold-soft); border-color: var(--gold-border); color: #7C5208; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+
+  /* Controls & Move Buttons */
+  .controls-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .move-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .move-btn {
+    border: 1.5px solid var(--border); background: #FFFFFF; border-radius: 10px;
+    padding: 11px 10px; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; transition: border-color 0.14s, background 0.14s, transform 0.12s;
+  }
+  .move-btn:hover:not(:disabled) { transform: translateY(-1px); background: #FCFBF8; }
+  .move-btn[data-move="0"]:hover:not(:disabled) { border-color: var(--coral); }
+  .move-btn[data-move="1"]:hover:not(:disabled) { border-color: var(--teal); }
+  .move-btn[data-move="2"]:hover:not(:disabled) { border-color: var(--gold); }
+  .move-btn:active:not(:disabled) { transform: translateY(0); }
+  .move-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .move-btn .m-icon { display: flex; align-items: center; justify-content: center; height: 32px; }
+  .move-btn .m-name { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .move-btn .m-key { font-size: 10.5px; color: var(--ink-faint); background: var(--bg-soft); padding: 1px 7px; border-radius: 4px; font-weight: 600; }
+
+  /* Learning Report Card */
+  .learning-modal {
+    border: 1.5px solid var(--coral-border); background: #FDF8F7;
+    border-radius: var(--radius); padding: 15px 17px; margin-bottom: 12px; display: none;
+  }
+  .learning-modal.show { display: block; }
+  .report-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 12px; }
+  @media (max-width: 640px) { .report-kpis { grid-template-columns: repeat(2, 1fr); } }
+  .rkpi { background: #FFF; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; text-align: center; }
+  .rkpi .v { font-size: 16px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .rkpi .l { font-size: 11px; color: var(--ink-muted); }
+
+  /* Charts */
+  .sub-tabs { display: flex; gap: 3px; background: var(--bg-soft); padding: 3px; border-radius: 8px; }
+  .sub-tab { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-muted); cursor: pointer; }
+  .sub-tab.active { background: #FFF; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+  .chart-box { width: 100%; height: 220px; position: relative; }
+  canvas.viz { width: 100%; height: 100%; display: block; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 11.5px; color: var(--ink-muted); }
+  .leg-item { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* Replay Strip */
+  .replay-strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; }
+  .r-chip { flex: 0 0 auto; border: 1px solid var(--border); background: #FFF; border-radius: 8px; padding: 5px 8px; min-width: 68px; text-align: center; font-size: 11px; cursor: pointer; }
+  .r-chip.win { border-color: var(--teal-border); background: #F4FBF8; }
+  .r-chip.loss { border-color: var(--coral-border); background: #FDF6F5; }
+  .r-chip.tie { border-color: var(--gold-border); background: #FDFBF3; }
+  .r-chip .r-top { font-size: 10px; color: var(--ink-faint); font-weight: 600; }
+  .r-chip .r-moves { font-size: 12px; font-weight: 700; margin: 2px 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .r-chip .r-hit { font-size: 10px; font-weight: 700; }
+  .r-chip .r-hit.yes { color: var(--coral); }
+  .r-chip .r-hit.no { color: var(--teal); }
+
+  /* Leaderboard */
+  .lb-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .lb-table th { text-align: left; font-size: 11px; color: var(--ink-faint); font-weight: 600; padding: 4px 6px 8px; border-bottom: 1px solid var(--border); }
+  .lb-table td { padding: 8px 6px; border-bottom: 1px solid #F0ECE3; vertical-align: middle; }
+  .lb-row { cursor: pointer; transition: background 0.12s; }
+  .lb-row:hover { background: #FAF8F3; }
+  .lb-row.active-row { background: var(--coral-soft); }
+  .model-cell { display: flex; align-items: center; gap: 8px; }
+  .m-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .m-label { font-weight: 700; color: var(--ink); line-height: 1.25; }
+  .m-fam { font-size: 10.5px; color: var(--ink-faint); }
+  .acc-bar-wrap { width: 82px; height: 6px; background: var(--bg-soft); border-radius: 999px; position: relative; overflow: hidden; margin-top: 3px; }
+  .acc-bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s; }
+  .acc-nash-tick { position: absolute; left: 33.33%; top: 0; bottom: 0; width: 1.5px; background: var(--ink); opacity: 0.45; }
+  .net-tag { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .net-tag.pos { color: var(--coral); }
+  .net-tag.neg { color: var(--teal); }
+
+  /* WSLS Heatmap */
+  .hm-grid { display: grid; grid-template-columns: 82px repeat(3, 1fr); gap: 6px; align-items: center; font-size: 12px; }
+  .hm-hdr { text-align: center; font-size: 11px; font-weight: 600; color: var(--ink-muted); padding-bottom: 2px; }
+  .hm-row-lbl { font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .hm-cell { border-radius: 8px; padding: 8px 6px; text-align: center; border: 1px solid rgba(23,27,34,0.06); }
+  .hm-cell .hm-pct { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .hm-cell .hm-cnt { font-size: 10.5px; opacity: 0.72; }
+
+  .stat-bars { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; }
+  .sbar-row { display: flex; flex-direction: column; gap: 3px; }
+  .sbar-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .sbar-track { height: 8px; border-radius: 999px; background: var(--bg-soft); overflow: hidden; }
+  .sbar-fill { height: 100%; border-radius: 999px; transition: width 0.25s; }
+
+  .pheno-box { background: #FAF8F3; border: 1px solid var(--border); border-radius: 9px; padding: 11px 13px; margin-bottom: 10px; }
+  .pheno-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .pheno-desc { font-size: 12px; color: var(--ink-muted); margin-top: 3px; }
+  .pheno-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 9px; }
+  .pbar-item { font-size: 11px; }
+  .pbar-item .pb-top { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 3px; }
+  .insight-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .insight-list li { font-size: 12px; color: var(--ink); background: #FAF8F3; border-left: 2.5px solid var(--coral); padding: 6px 10px; border-radius: 0 6px 6px 0; }
+
+  .rand-meter { display: flex; align-items: center; gap: 14px; }
+  .rand-circle {
+    width: 60px; height: 60px; border-radius: 50%;
+    background: conic-gradient(var(--teal) calc(var(--pct) * 1%), #E5E0D5 0);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .rand-circle-inner {
+    width: 48px; height: 48px; border-radius: 50%; background: #FFF;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 14px; line-height: 1;
+  }
+  .rand-circle-inner span { font-size: 9px; color: var(--ink-faint); font-weight: 600; margin-top: 2px; }
+
+  .toast {
+    position: fixed; bottom: 20px; right: 22px; background: var(--dark-bar); color: #FAF8F4;
+    padding: 9px 15px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.22); opacity: 0; transform: translateY(8px);
+    transition: all 0.2s; pointer-events: none; z-index: 90;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 480px) {
+    .topbar { padding: 8px 12px; }
+    .config-strip, .main-grid { padding: 0 10px; }
+    .card { padding: 12px; }
+    .clash-stage { grid-template-columns: 1fr 1.15fr 1fr; padding: 12px 8px; gap: 6px; }
+    .hand-circle { width: 62px; height: 62px; }
+    .score-num { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+        <path d="M12 4.5L19.2 17.5H4.8L12 4.5Z" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" stroke-linejoin="round"/>
+        <circle cx="12" cy="4.8" r="2.7" fill="#C94A38"/>
+        <circle cx="19" cy="17.3" r="2.7" fill="#0F826A"/>
+        <circle cx="5" cy="17.3" r="2.7" fill="#D99B26"/>
+      </svg>
+    </div>
+    <div>
+      <h1 id="brandTitle">Are You Really Random? · RPS AI Arena</h1>
+      <div class="brand-sub" id="brandSub">289 real humans · 86,552 valid moves · 5 full models + live personal fine-tuning</div>
+    </div>
+  </div>
+
+  <nav class="mode-tabs" id="modeTabs">
+    <button class="mode-tab" data-mode="classroom" id="tabClassroom">Classroom</button>
+    <button class="mode-tab active" data-mode="direct" id="tabDirect">Direct Duel</button>
+    <button class="mode-tab" data-mode="learn_then_fight" id="tabLtf">Learn &amp; Fight</button>
+    <button class="mode-tab" data-mode="gauntlet" id="tabGauntlet">6-Model Gauntlet</button>
+    <button class="mode-tab" data-mode="randomness_test" id="tabRand">Randomness Check</button>
+  </nav>
+
+  <div class="header-actions">
+    <button class="toggle-pill" id="langToggle" title="Switch language / 切换中英文">EN / 中文</button>
+    <div class="toggle-pill" id="camToggle">
+      <span id="camToggleTxt">Camera</span>
+    </div>
+    <div class="toggle-pill on" id="soundToggle">
+      <span id="soundToggleTxt">Sound: On</span>
+    </div>
+    <div class="toggle-pill" id="peekToggle">
+      <span id="peekToggleTxt">Peek</span>
+    </div>
+    <button class="btn-ghost" id="btnReset">Reset</button>
+  </div>
+</header>
+
+<section class="config-strip">
+  <div class="config-card">
+    <div class="config-group" id="configFields"></div>
+    <div class="config-group">
+      <button class="btn-secondary" id="btnQuickFinetune" disabled>Fine-Tune on Me</button>
+      <button class="btn-primary" id="btnApplyStart">Apply &amp; Restart</button>
+    </div>
+  </div>
+</section>
+
+<main class="main-grid">
+  <!-- LEFT COLUMN -->
+  <div class="col">
+    <div class="phase-banner" id="phaseBanner">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div id="phaseTitle" style="font-size:13.5px;font-weight:700;"></div>
+        <span class="pill cobalt" id="phaseBadge"></span>
+      </div>
+      <div id="phaseDesc" style="font-size:12px;color:var(--ink-muted);"></div>
+      <div id="phaseExtra"></div>
+    </div>
+
+    <!-- Learning Report Card -->
+    <div class="learning-modal" id="learningModal">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div style="font-size:15px;font-weight:700;color:var(--coral);" id="reportHeading"></div>
+          <div style="font-size:12px;color:var(--ink-muted);" id="reportSubtitle"></div>
+        </div>
+        <button class="btn-accent" id="btnLaunchShowdown"></button>
+      </div>
+      <div class="report-kpis" id="reportKpis"></div>
+      <ul class="insight-list" id="reportInsights"></ul>
+    </div>
+
+    <!-- MAIN DUEL ARENA CARD -->
+    <div class="card">
+      <!-- LIVE WEBCAM GESTURE STUDIO -->
+      <div class="cam-studio" id="camStudio">
+        <div class="cam-layout">
+          <div class="cam-viewport">
+            <video id="camVideo" autoplay playsinline muted></video>
+            <canvas id="camOverlay"></canvas>
+            <div class="cam-badge-tl">
+              <span class="live-dot" id="camLiveDot"></span>
+              <span id="camEngineBadge">Loading 21-point hand model...</span>
+            </div>
+            <div class="cam-countdown-overlay" id="camCountdownOverlay">
+              <div class="cd-big" id="cdBigText">1</div>
+              <div class="cd-sub" id="cdSubText">Get ready</div>
+            </div>
+          </div>
+
+          <div class="cam-hud">
+            <div class="cam-gesture-card">
+              <div class="hold-ring" id="holdRing" style="--hold:0">
+                <div class="hold-ring-inner" id="camGestureIcon"></div>
+              </div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:14px;font-weight:700;" id="camGestureLabel">Waiting for hand...</div>
+                <div style="font-size:11.5px;color:#94A3B8;" id="camGestureMeta">Place hand anywhere in frame</div>
+              </div>
+            </div>
+
+            <div class="cam-mode-pills">
+              <button class="cam-mode-btn active" id="camModeBeat" data-cmode="beat">3-Beat Countdown</button>
+              <button class="cam-mode-btn" id="camModeHold" data-cmode="hold">Hold to Throw (0.65s)</button>
+            </div>
+
+            <div class="cam-controls-row" id="camBeatControls">
+              <button class="btn-accent" id="btnStartBeat" style="flex:1;">Start 3-Beat (Space)</button>
+              <label class="cam-auto-lbl">
+                <input type="checkbox" id="chkAutoBeat" />
+                <span id="chkAutoBeatLbl">Auto-continue</span>
+              </label>
+            </div>
+
+            <div class="cam-controls-row" style="justify-content:space-between;">
+              <span style="font-size:11px;color:#94A3B8;" id="camFpsText">Engine ready</span>
+              <button id="btnSwitchVisionEngine" style="border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.06);color:#E2E8F0;padding:3px 9px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;">
+                Switch Vision Engine
+              </button>
+            </div>
+
+            <div class="cam-tip" id="camTipText"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Last-12 Move Strip -->
+      <div class="last12-bar" id="last12Bar"></div>
+
+      <!-- Scoreboard -->
+      <div class="scoreboard">
+        <div class="score-side">
+          <div class="score-label" id="scoreHumanLabel">You (Human)</div>
+          <div class="score-num human" id="scoreHuman">0</div>
+          <div class="score-meta" id="scoreHumanSub">Win rate 0.0%</div>
+        </div>
+        <div class="score-center">
+          <div class="score-round" id="scoreRound">Round 0</div>
+          <div class="score-meta" id="scoreTies">Ties 0</div>
+          <div style="margin-top:4px;"><span class="pill" id="scoreNetPill">Even 0</span></div>
+        </div>
+        <div class="score-side right">
+          <div class="score-label" id="scoreAiLabel">AI</div>
+          <div class="score-num ai" id="scoreAi">0</div>
+          <div class="score-meta" id="scoreAiSub">Hits 0/0 (0.0%)</div>
+        </div>
+      </div>
+
+      <!-- Streak Banner -->
+      <div class="streak-strip" id="streakStrip"></div>
+
+      <!-- Duel Stage -->
+      <div class="clash-stage" id="clashStage">
+        <canvas id="fxCanvas"></canvas>
+
+        <div class="hand-box">
+          <div class="float-delta" id="deltaHuman" style="color:var(--teal);">+1</div>
+          <div class="hand-circle" id="humanCircle">
+            <div id="humanHand"></div>
+          </div>
+          <div class="hand-tag" id="humanMoveLabel">Waiting for move</div>
+          <div class="hand-sub" id="humanRtLabel">Buttons / Keys 1–3 / Camera</div>
+        </div>
+
+        <div class="verdict-box">
+          <div class="verdict-badge" id="verdictBadge">Ready</div>
+          <div class="verdict-sub" id="verdictSub"></div>
+          <div class="prob-mini-wrap" id="lastPredWrap">
+            <div class="prob-mini-title">
+              <span id="lastPredCaption">AI Prediction</span>
+              <span id="lastPredHit">—</span>
+            </div>
+            <div class="prob-bar-3">
+              <div class="prob-seg seg-r" id="barR" style="width:33.3%">R</div>
+              <div class="prob-seg seg-p" id="barP" style="width:33.3%">P</div>
+              <div class="prob-seg seg-s" id="barS" style="width:33.4%">S</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hand-box">
+          <div class="float-delta" id="deltaAi" style="color:var(--coral);">+1</div>
+          <div class="hand-circle" id="aiCircle">
+            <div id="aiHand"></div>
+          </div>
+          <div class="hand-tag" id="aiMoveLabel">AI Ready</div>
+          <div class="hand-sub" id="aiModelSub">Fixed-Share Meta</div>
+        </div>
+      </div>
+
+      <!-- Anti-cheat Commitment / Peek / Finished Bar -->
+      <div class="commit-bar" id="commitBar">
+        <span id="commitText"></span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="pill cobalt" id="btnToggleWhy" style="cursor:pointer;display:none;"></button>
+          <span class="mono" id="commitHash">SHA256 #--------</span>
+        </div>
+      </div>
+
+      <!-- Expandable Decision Explainer -->
+      <div class="why-panel" id="whyPanel">
+        <div class="why-head">
+          <strong style="font-size:12.5px;color:var(--ink);" id="whyTitle"></strong>
+          <span class="pill cobalt" id="whyStrategyPill">—</span>
+        </div>
+        <div class="why-summary" id="whySummary"></div>
+        <div class="table-scroll">
+          <table class="ev-table" id="whyEvTable">
+            <thead>
+              <tr id="whyEvHead">
+                <th>AI Move</th><th>P(Win)</th><th>P(Loss)</th><th>P(Tie)</th><th>Expected Net (W − L)</th>
+              </tr>
+            </thead>
+            <tbody id="whyEvBody"></tbody>
+          </table>
+        </div>
+        <div style="font-size:11px;color:var(--ink-muted);margin-top:6px;" id="whyFootnote"></div>
+      </div>
+
+      <!-- Controls Header + Move Buttons -->
+      <div class="controls-header">
+        <span style="font-size:12px;font-weight:600;color:var(--ink-muted);" id="controlsHint"></span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn-secondary" id="btnToggleClassroomAnalysis" style="display:none;padding:4px 10px;font-size:11.5px;"></button>
+          <a href="/player-a.html" target="_blank" rel="noopener" class="btn-secondary" id="btnPlayerA" style="padding:4px 10px;font-size:11.5px;"></a>
+          <button class="btn-secondary" id="btnCamInline" style="padding:4px 10px;font-size:11.5px;"></button>
+        </div>
+      </div>
+      <div class="move-buttons">
+        <button class="move-btn" data-move="0" id="btnRock">
+          <span class="m-icon" id="iconRock"></span>
+          <span class="m-name" id="lblRock">Rock</span>
+          <span class="m-key" id="keyRock">1 / A</span>
+        </button>
+        <button class="move-btn" data-move="1" id="btnPaper">
+          <span class="m-icon" id="iconPaper"></span>
+          <span class="m-name" id="lblPaper">Paper</span>
+          <span class="m-key" id="keyPaper">2 / S</span>
+        </button>
+        <button class="move-btn" data-move="2" id="btnScissors">
+          <span class="m-icon" id="iconScissors"></span>
+          <span class="m-name" id="lblScissors">Scissors</span>
+          <span class="m-key" id="keyScissors">3 / D</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Trajectory & Fixed-Share Evolution Chart -->
+    <div class="card analysis-extra">
+      <div class="card-head">
+        <div class="card-title" id="chartCardTitle"></div>
+        <div class="sub-tabs" id="chartTabs">
+          <button class="sub-tab active" data-chart="trajectory" id="ctTraj"></button>
+          <button class="sub-tab" data-chart="weights" id="ctWeights"></button>
+          <button class="sub-tab" data-chart="rt" id="ctRt"></button>
+        </div>
+      </div>
+      <div class="chart-box"><canvas class="viz" id="mainChart"></canvas></div>
+      <div class="chart-legend" id="chartLegend"></div>
+    </div>
+
+    <!-- Replay Strip -->
+    <div class="card analysis-extra" style="padding:12px 16px;">
+      <div class="card-head" style="margin-bottom:8px;">
+        <div class="card-title" id="replayTitle"></div>
+        <span class="pill" id="replayCount">0</span>
+      </div>
+      <div class="replay-strip" id="replayStrip"></div>
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN -->
+  <div class="col analysis-col">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title" id="lbTitle"></div>
+        <span class="pill coral" id="lbBadge"></span>
+      </div>
+      <div style="font-size:11.5px;color:var(--ink-muted);margin-bottom:8px;" id="lbDesc"></div>
+      <div class="table-scroll">
+        <table class="lb-table">
+          <thead>
+            <tr id="lbHead"></tr>
+          </thead>
+          <tbody id="lbBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title" id="fpTitle"></div>
+        <span class="pill teal" id="randScoreBadge"></span>
+      </div>
+      <div class="obs-box" id="observableSummaryBox"></div>
+      <div class="hm-grid" id="wslsHeatmap"></div>
+
+      <div class="stat-bars">
+        <div class="sbar-row">
+          <div class="sbar-head">
+            <span id="moveDistLbl"></span>
+            <span id="moveDistText" style="color:var(--ink-muted);"></span>
+          </div>
+          <div class="prob-bar-3" style="height:10px;">
+            <div class="prob-seg seg-r" id="distR" style="width:33.3%"></div>
+            <div class="prob-seg seg-p" id="distP" style="width:33.3%"></div>
+            <div class="prob-seg seg-s" id="distS" style="width:33.4%"></div>
+          </div>
+        </div>
+        <div class="sbar-row">
+          <div class="sbar-head">
+            <span id="hMargLbl"></span>
+            <span id="hMargVal" class="mono"></span>
+          </div>
+          <div class="sbar-track"><div class="sbar-fill" id="hMargBar" style="width:100%;background:var(--cobalt);"></div></div>
+        </div>
+        <div class="sbar-row">
+          <div class="sbar-head">
+            <span id="hCondLbl"></span>
+            <span id="hCondVal" class="mono"></span>
+          </div>
+          <div class="sbar-track"><div class="sbar-fill" id="hCondBar" style="width:100%;background:var(--coral);"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title" id="phenoTitle"></div>
+        <span class="pill" id="phenoBadge"></span>
+      </div>
+      <div class="pheno-box">
+        <div class="rand-meter">
+          <div class="rand-circle" id="randCircle" style="--pct:0">
+            <div class="rand-circle-inner"><div id="randCircleNum">—</div><span id="randCircleLbl">Score</span></div>
+          </div>
+          <div>
+            <div class="pheno-title" id="phenoLabel"></div>
+            <div class="pheno-desc" id="phenoDesc"></div>
+          </div>
+        </div>
+        <div class="pheno-bars" id="phenoBars"></div>
+      </div>
+      <ul class="insight-list" id="insightList"></ul>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);" id="diffSummaryTitle"></summary>
+        <div style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;line-height:1.55;" id="diffSummaryBody"></div>
+      </details>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+/* ============================================================================
+ * 1. BILINGUAL DICTIONARY (EN / ZH) & MINIMAL GEOMETRIC SVG GESTURE MARKS
+ * ============================================================================ */
+const params = new URLSearchParams(window.location.search);
+let lang = params.get('lang') === 'en' ? 'en' : 'zh';
+
+function gestureSvg(move, size = 34) {
+  if (move === 0) {
+    // Rock: crisp geometric faceted octagon/fist mark in Coral
+    return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <polygon points="12,6 24,6 30,13 28,25 21,30 11,29 6,21 7,12" fill="#FBECE9" stroke="#C94A38" stroke-width="2.2" stroke-linejoin="round"/>
+      <path d="M12 15.5H24M14 21H22" stroke="#C94A38" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (move === 1) {
+    // Paper: clean editorial layered open sheet mark in Teal
+    return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <rect x="8" y="6" width="20" height="24" rx="3" fill="#E8F5F1" stroke="#0F826A" stroke-width="2.2"/>
+      <path d="M13 13H23M13 18H23M13 23H19" stroke="#0F826A" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (move === 2) {
+    // Scissors: crisp geometric crossed blades & pivots in Gold
+    return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <circle cx="11.5" cy="25.5" r="4" fill="#FBF4E3" stroke="#C48917" stroke-width="2.2"/>
+      <circle cx="24.5" cy="25.5" r="4" fill="#FBF4E3" stroke="#C48917" stroke-width="2.2"/>
+      <path d="M14.2 22.4L25.5 8.5M21.8 22.4L10.5 8.5" stroke="#C48917" stroke-width="2.3" stroke-linecap="round"/>
+      <circle cx="18" cy="17.8" r="1.6" fill="#C48917"/>
+    </svg>`;
+  }
+  // Idle / Waiting minimal ring
+  return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+    <circle cx="18" cy="18" r="11" stroke="#C8C0B2" stroke-width="1.8" stroke-dasharray="3 3"/>
+    <circle cx="18" cy="18" r="3" fill="#B5ACA0"/>
+  </svg>`;
+}
+
+const I18N = {
+  en: {
+    pageTitle: 'Are You Really Random? · RPS AI Arena',
+    brandTitle: 'Are You Really Random? · Arena',
+    brandSub: '289 humans · 86,552 moves · 5 full models',
+    tabs: { classroom: 'Classroom', direct: 'Direct Duel', learn_then_fight: 'Learn & Fight', gauntlet: 'Gauntlet', randomness_test: 'Randomness' },
+    camOn: 'Close Camera', camOff: 'Camera',
+    soundOn: 'Sound: On', soundOff: 'Sound: Off',
+    peek: 'Peek', reset: 'Reset',
+    finetuneBtn: n => n ? `Re-Tune (${n}r)` : 'Fine-Tune on Me',
+    applyStart: 'Apply & Restart',
+    moveNames: { 0: 'Rock', 1: 'Paper', 2: 'Scissors' },
+    moveShort: { 0: 'R', 1: 'P', 2: 'S' },
+    keys: { 0: 'Key 1 / A', 1: 'Key 2 / S', 2: 'Key 3 / D' },
+    humanLabel: 'You (Human)',
+    waitingMove: 'Waiting for move',
+    inputHintShort: 'Buttons / Keys 1–3 / Camera',
+    aiReady: 'AI Ready',
+    readyBadge: 'Ready',
+    readySub: 'Choose Rock, Paper, or Scissors to begin',
+    predCaption: 'AI Prediction',
+    predCaptionR: r => `Round ${r} AI Prediction`,
+    predHit: 'Predicted', predMiss: 'Missed',
+    whyBtn: 'Why this move?',
+    whyTitle: r => `Round ${r} Decision Breakdown`,
+    whyHead: '<th>AI Move</th><th>P(Win)</th><th>P(Loss)</th><th>P(Tie)</th><th>Expected Net (W − L)</th>',
+    whyChosen: 'Chosen',
+    whyFoot: 'Expected net score (+1 win, 0 tie, −1 loss) is computed at full floating-point precision before display rounding.',
+    controlsHint: 'Manual play (keys 1 / 2 / 3 or click — no camera required)',
+    expandAnalysis: 'Show Analysis', collapseAnalysis: 'Hide Analysis',
+    playerABtn: 'Player A Replay',
+    camInlineOff: 'Camera Input', camInlineOn: 'Close Camera',
+    last12Empty: 'Last 12 moves: ',
+    last12Wait: 'Waiting for moves (click any round pill to inspect AI decision logic)',
+    last12Prefix: (n, c) => `Last ${n} moves (R ${c[0]} / P ${c[1]} / S ${c[2]}): `,
+    roundNum: r => `Round ${r}`,
+    sdRoundNum: r => `Showdown R${r}`,
+    ties: n => `Ties ${n}`,
+    winRate: p => `Win rate ${p}%`,
+    aiSub: (hits, n, acc, wr) => `Predicted ${hits}/${n} (${acc}%) · AI Win ${wr}%`,
+    leadHuman: d => `You +${d}`, leadAi: d => `AI +${d}`, leadEven: 'Even 0',
+    youPlayed: (m, cam) => `${cam ? '[Cam] ' : ''}You played ${m}`,
+    aiPlayed: m => `AI played ${m}`,
+    rtLabel: ms => `Reaction ${ms} ms`,
+    verdictWin: st => st >= 2 ? `You Won (${st} streak)` : 'You Won',
+    verdictWinSubHit: 'AI predicted your move, yet its policy did not counter it',
+    verdictWinSubMiss: 'You beat AI prediction',
+    verdictLossHit: st => st >= 2 ? `AI Read & Won (${st} streak)` : 'AI Predicted & Won',
+    verdictLossPlain: st => st >= 2 ? `AI Won (${st} streak)` : 'AI Won',
+    verdictLossSubHit: (p, m) => `AI anticipated ${m} with ${p}% confidence before you moved`,
+    verdictLossSubEv: 'AI won via expected-net-score optimal play',
+    verdictTie: 'Tie',
+    verdictTieSub: m => `Both played ${m}`,
+    streakHuman: n => `Hot streak: you have won ${n} consecutive rounds`,
+    streakAi: n => `Pattern locked: AI has won ${n} consecutive rounds`,
+    commitLocked: r => `Round ${r} committed before your move (strictly causal, verifiable hash)`,
+    commitPeek: (r, p, m) => `Teaching Peek (Round ${r}, excluded from blind tally): R ${p[0]}% · P ${p[1]}% · S ${p[2]}% → AI staged ${m}`,
+    commitFinished: (n, hits, w, t, l, net) => `Match finished (${n} rounds): AI predicted ${hits}/${n} · Score AI ${w}W – ${t}T – ${l}L (Net ${net >= 0 ? '+' + net : net})`,
+    reviewKeyBtn: 'Inspect Key Round', playAgainBtn: 'New Match',
+    chartTitle: 'Live Trajectory & Online Meta-Learning',
+    ctTraj: 'Net Score & Hit Rate', ctWeights: 'Expert Weights', ctRt: 'Reaction Time (ms)',
+    replayTitle: 'Round History', replayEmpty: 'Play a round to inspect move pairs, outcomes, and decision logic.',
+    lbTitle: 'Live Model Comparison (Same-Trajectory Shadow Eval)',
+    lbBadge: 'Causal Blind Eval',
+    lbDesc: 'All 6 flagship models score the exact same observed sequence online. Click any model in Direct / Classroom mode to switch opponent. Dashed line marks 33.3% Nash baseline.',
+    lbHead: '<th>Model</th><th>Blind Hit Rate</th><th>Last 15</th><th>LogLoss</th><th style="text-align:right;">Sim Net</th>',
+    activeTag: 'Active',
+    fpTitle: 'Observable Behavior · WSLS × Z₃ Transition Matrix',
+    hmCols: ['Stay (0)', 'Shift (+1)', 'Shift (−1)'],
+    hmRows: ['After Win', 'After Tie', 'After Loss'],
+    hmTimes: n => `${n}×`,
+    moveDistLbl: 'Your Move Distribution (Nash: 33.3% each)',
+    moveDistWait: 'Waiting (0 rounds)',
+    hMargLbl: 'Marginal Entropy H(X) (max 1.585 bits)',
+    hCondLbl: 'Conditional Entropy H(Xₜ | prev) (lower = more predictable)',
+    waitingSample: 'Waiting',
+    phenoTitle: 'Behavioral Summary & Heuristic Profile',
+    phenoBadge: 'Session Heuristic',
+    scoreLbl: 'Index',
+    phenoBarNames: ['Patterned', 'Repetitive', 'Dispersed'],
+    diffTitle: 'Offline Research Benchmark vs. Live Arena Scope',
+    diffHtml: `Offline research results (73.45% human-vs-bot test, 49.12% human-vs-human zero-shot) evaluate passive replay from Round 2 onward. This live arena trains on all 289 humans (82/18 grouped split), scores from Round 1, and faces active human counter-adaptation.
+      <table class="research-diff-table">
+        <thead><tr><th>Component</th><th>Offline Research (S1–S9)</th><th>Live Python Arena</th></tr></thead>
+        <tbody>
+          <tr><td><b>Static Ensemble</b></td><td>6 models, 73.45% test (8,104/11,033)</td><td>5 full models (LGBM/XGB/ResMLP + dual GRU)</td></tr>
+          <tr><td><b>Fixed-Share</b></td><td>5 experts (η=0.75, α=0.005)</td><td>6 experts (η=0.55, α=0.035) + live personal LGBM</td></tr>
+          <tr><td><b>Evaluation</b></td><td>Offline passive replay (t ≥ 2)</td><td>Live interactive duel (t ≥ 1)</td></tr>
+        </tbody>
+      </table>`,
+    cfg: {
+      opponent: 'Opponent', policy: 'Policy', rounds: 'Rounds',
+      demoBtn: 'Run 12-Round Cycle Demo',
+      freeDemo: 'Free Play', r12: '12 Rounds', r20: '20 Rounds', r30: '30 Rounds', r50: '50 Rounds', r100: '100 Rounds',
+      polEv: 'Expected Net Score (Recommended)', polPure: 'Pure Counter (Argmax)', polSoft: 'Soft Exploration',
+      warmupN: 'Learn for', roundsUnit: 'rounds', warmupBot: 'Warmup Bot', showdownModel: 'Showdown AI', showdownLen: 'Showdown',
+      stageLen: 'Per Stage', randLen: 'Length',
+      randNote: 'Opponent plays exact uniform random (1/3 each). Try to be truly unpredictable while all 6 models test you.',
+      stageOpt: n => `${n} rounds/stage (${n*6} total)`,
+    },
+    models: {
+      fixed_share_meta: 'Fixed-Share Meta',
+      ensemble_z3: 'Calibrated Ensemble (Z₃)',
+      lgbm_z3: 'LightGBM-Z₃',
+      xgb_z3: 'XGBoost-Z₃',
+      causal_gru: 'Causal-GRU',
+      online_vmm: 'Online VMM + Fast-Forget',
+      l2_mimic: 'L2 Mimic (90% Copy Prev)',
+      personal_tuned: 'Personal Fine-Tuned LGBM-Z₃',
+      uniform_random: 'Uniform Random Bot',
+      warmup_uniform: 'Warmup · Uniform Random',
+      warmup_l2_mimic: 'Warmup · L2 Mimic',
+      warmup_l1_self_plus: 'Warmup · L1 Shift+1',
+      warmup_l3_wsls_bot: 'Warmup · L3 WSLS',
+    },
+    experts: {
+      lgbm_z3: 'LightGBM-Z₃', xgb_z3: 'XGBoost-Z₃', resmlp_z3: 'ResMLP-Z₃',
+      causal_gru: 'Causal-GRU', online_indiv_vmm: 'Online VMM',
+      online_fast_forget: 'Fast-Forget', personal_tuned: 'Personal LGBM',
+    },
+    toastNew: 'New match ready.',
+    toastPreset: 'Loaded 12-round Rock→Paper→Scissors cycle demo (compare Fixed-Share vs L2 Mimic).',
+    toastSwitch: m => `Switched opponent to ${m}`,
+    toastFinetune: (n, ms) => `Trained personal LightGBM-Z₃ on your ${n} rounds (${ms} ms).`,
+    toastFinished: 'Match complete. Review your behavioral profile on the right.',
+    toastLearningDone: 'Warmup complete. Your personal fine-tuned model is ready.',
+    reportHeading: 'Warmup Complete — Personal LightGBM-Z₃ Ready',
+    launchShowdown: 'Start Showdown',
+    camBeatBtn: 'Start 3-Beat (Space)', camBeatMode: '3-Beat Countdown', camHoldMode: 'Hold to Throw (0.65s)',
+    camAuto: 'Auto-continue', camWait: 'Waiting for hand...', camWaitSub: 'Show Rock, Paper, or Scissors anywhere in frame',
+    camTipBeat: 'Press Space or click Start 3-Beat, then hold your gesture on beat 3.',
+    camTipHold: 'Hold a steady Rock, Paper, or Scissors gesture for 0.65s to submit automatically.',
+  },
+  zh: {
+    pageTitle: '你真的随机吗？ · RPS AI 竞技场',
+    brandTitle: '你真的随机吗？ · RPS AI 竞技场',
+    brandSub: '两套公开数据共 289 人 · 86,552 次有效出拳 · 五大全量模型与现场个人微调',
+    tabs: { classroom: '课堂演示', direct: '直接挑战', learn_then_fight: '学我 N 局再战', gauntlet: '六模型车轮战', randomness_test: '随机性体检' },
+    camOn: '关闭摄像头', camOff: '摄像头出拳',
+    soundOn: '音效：开', soundOff: '音效：关',
+    peek: '透视预测', reset: '重开',
+    finetuneBtn: n => n ? `重新微调 (${n}局)` : '微调学习我',
+    applyStart: '开始 / 应用',
+    moveNames: { 0: '石头', 1: '布', 2: '剪刀' },
+    moveShort: { 0: '石', 1: '布', 2: '剪' },
+    keys: { 0: '键 1 / A', 1: '键 2 / S', 2: '键 3 / D' },
+    humanLabel: '你 (Human)',
+    waitingMove: '等待你出拳',
+    inputHintShort: '支持按键 1–3 / 点击 / 摄像头',
+    aiReady: 'AI 已就位',
+    readyBadge: '准备出拳',
+    readySub: '选择石头、布或剪刀开始本局对决',
+    predCaption: 'AI 预测分布',
+    predCaptionR: r => `第 ${r} 局 AI 预测你出`,
+    predHit: '预测命中', predMiss: '未命中',
+    whyBtn: '决策拆解',
+    whyTitle: r => `第 ${r} 局决策拆解：为何这样预测与出拳`,
+    whyHead: '<th>AI 可选出拳</th><th>赢的概率</th><th>输的概率</th><th>平局概率</th><th>期望净分（赢 − 输）</th>',
+    whyChosen: '本局出拳',
+    whyFoot: '按原始概率精度计算期望净分（赢 +1、负 −1、平 0），显示时再取整。预测命中看最大概率手势，实际出拳按当前策略决定。',
+    controlsHint: '手动出拳（键 1 / 2 / 3 或点击按钮，不依赖摄像头）',
+    expandAnalysis: '展开详细分析', collapseAnalysis: '收起详细分析',
+    playerABtn: '玩家 A 离线回放',
+    camInlineOff: '摄像头出拳', camInlineOn: '关闭摄像头',
+    last12Empty: '最近 12 拳：',
+    last12Wait: '等待出拳（点击任意一局标签可查看决策拆解）',
+    last12Prefix: (n, c) => `最近 ${n} 拳（石 ${c[0]} / 布 ${c[1]} / 剪 ${c[2]}）：`,
+    roundNum: r => `第 ${r} 局`,
+    sdRoundNum: r => `决战第 ${r} 局`,
+    ties: n => `平局 ${n}`,
+    winRate: p => `胜率 ${p}%`,
+    aiSub: (hits, n, acc, wr) => `猜中 ${hits}/${n} (${acc}%) · AI 胜率 ${wr}%`,
+    leadHuman: d => `你领先 +${d}`, leadAi: d => `AI 领先 +${d}`, leadEven: '势均力敌 0',
+    youPlayed: (m, cam) => `${cam ? '[镜头] ' : ''}你出了 ${m}`,
+    aiPlayed: m => `AI 出了 ${m}`,
+    rtLabel: ms => `反应时间 ${ms} ms`,
+    verdictWin: st => st >= 2 ? `你赢了（${st} 连胜）` : '你赢了这局',
+    verdictWinSubHit: 'AI 猜中了你的手势，但策略选择未直接克制',
+    verdictWinSubMiss: '成功避开了 AI 的预测',
+    verdictLossHit: st => st >= 2 ? `AI 预测命中并获胜（${st} 连胜）` : 'AI 预判并击败了你',
+    verdictLossPlain: st => st >= 2 ? `AI 获胜（${st} 连胜）` : 'AI 赢了这局',
+    verdictLossSubHit: (p, m) => `AI 提前以 ${p}% 置信度预判你出「${m}」`,
+    verdictLossSubEv: 'AI 凭借期望净分最优策略拿下此局',
+    verdictTie: '平局',
+    verdictTieSub: m => `双方均出了「${m}」`,
+    streakHuman: n => `连胜状态：你已连续击败 AI ${n} 局`,
+    streakAi: n => `规律被锁定：AI 已达成 ${n} 连胜，建议调整节奏`,
+    commitLocked: r => `第 ${r} 局 AI 已提前锁定出拳（严格因果，落子后揭示预测）`,
+    commitPeek: (r, p, m) => `教学透视（第 ${r} 局，不计入盲测）：石头 ${p[0]}% · 布 ${p[1]}% · 剪刀 ${p[2]}% → 已备好 ${m}`,
+    commitFinished: (n, hits, w, t, l, net) => `本场已完成（${n} 局）：AI 猜中 ${hits}/${n} 拳 · 比分 AI ${w} 胜 ${t} 平 ${l} 负（净胜 ${net >= 0 ? '+' + net : net}）`,
+    reviewKeyBtn: '回看关键一局', playAgainBtn: '再来一场',
+    chartTitle: '实时博弈与元学习可视化',
+    ctTraj: '净胜分与命中率', ctWeights: '元学习专家权重', ctRt: '反应时节律 (ms)',
+    replayTitle: '对局时间轴', replayEmpty: '出拳后这里会逐局记录双方手势、胜负及 AI 是否命中。',
+    lbTitle: '本场预测对比（同轨迹模拟）',
+    lbBadge: '实时盲测 · 分子/分母',
+    lbDesc: '以下六大模型按本场同一轨迹实时盲测评估（点击可在直接挑战/课堂模式切换对手；虚线为 33.3% 均匀基线）。',
+    lbHead: '<th>模型</th><th>本场命中</th><th>近 15 局</th><th>LogLoss</th><th style="text-align:right;">模拟净胜</th>',
+    activeTag: '出战中',
+    fpTitle: '可观察行为 · WSLS × Z₃ 转移矩阵',
+    hmCols: ['保持不变 (0)', '顺移 (+1)', '逆移 (−1)'],
+    hmRows: ['赢了之后', '平局之后', '输了之后'],
+    hmTimes: n => `${n} 次`,
+    moveDistLbl: '你的手势分布（理想各 33.3%）',
+    moveDistWait: '等待采样（0 局）',
+    hMargLbl: '表面边缘熵 H(X)（纳什极限 1.585 bits）',
+    hCondLbl: '条件熵 H(Xₜ | 上局)（越低越容易被预测）',
+    waitingSample: '等待采样',
+    phenoTitle: '行为观察与启发式风格参考',
+    phenoBadge: '本场启发式',
+    scoreLbl: '参考分',
+    phenoBarNames: ['规律倾向', '重复倾向', '分散倾向'],
+    diffTitle: '离线研究对照（与实时竞技场口径差异说明）',
+    diffHtml: `离线研究（人机测试 73.45%、真人零样本 49.12%）评估的是第 2 轮起的被动回放；本竞技场面向实时对抗（合并 289 人另行划分训练，第 1 局起计分），两者口径不可直接等同：
+      <table class="research-diff-table">
+        <thead><tr><th>项目</th><th>离线研究 (S1–S9)</th><th>本地完整竞技场</th></tr></thead>
+        <tbody>
+          <tr><td><b>静态融合</b></td><td>6 分量，人机测试 <b>73.45%</b>（8,104/11,033）</td><td>5 分量（LGBM/XGB/ResMLP + 两路 GRU）</td></tr>
+          <tr><td><b>Fixed-Share</b></td><td>5 专家（η=0.75, α=0.005）</td><td>6 专家（η=0.55, α=0.035），微调后增至 7 专家</td></tr>
+          <tr><td><b>统计口径</b></td><td>仅第 2 轮起被动回放评估</td><td>第 1 局起实时对抗，真人会主动反套路</td></tr>
+        </tbody>
+      </table>`,
+    cfg: {
+      opponent: '演示对手', policy: '决策策略', rounds: '局数',
+      demoBtn: '预演 12 局石布剪循环',
+      freeDemo: '自由演示', r12: '12 局', r20: '20 局', r30: '30 局', r50: '50 局', r100: '100 局',
+      polEv: '期望净分最优（推荐）', polPure: '纯克制最大概率', polSoft: '柔和探索',
+      warmupN: '先学习我', roundsUnit: '局', warmupBot: '热身对手', showdownModel: '决战模型', showdownLen: '决战局数',
+      stageLen: '每关局数', randLen: '体检局数',
+      randNote: '对手固定出纯粹均匀随机（各 1/3），你尽全力做到随机，看六大 AI 能否识破。',
+      stageOpt: n => `${n} 局/关（共 6 关 · ${n*6} 局）`,
+    },
+    models: {
+      fixed_share_meta: 'Fixed-Share 元学习',
+      ensemble_z3: '多家族校准融合 (Z₃)',
+      lgbm_z3: 'LightGBM-Z₃',
+      xgb_z3: 'XGBoost-Z₃',
+      causal_gru: 'Causal-GRU',
+      online_vmm: '纯在线 VMM + 快速遗忘',
+      l2_mimic: 'L2 模仿上一拳（90% 模仿）',
+      personal_tuned: '专属微调 LightGBM-Z₃',
+      uniform_random: '纯均匀随机机器人',
+      warmup_uniform: '热身 · 纯随机采样',
+      warmup_l2_mimic: '热身 · L2 模仿上一拳',
+      warmup_l1_self_plus: '热身 · L1 自身顺移',
+      warmup_l3_wsls_bot: '热身 · L3 胜负规则',
+    },
+    experts: {
+      lgbm_z3: 'LightGBM-Z₃', xgb_z3: 'XGBoost-Z₃', resmlp_z3: 'ResMLP-Z₃',
+      causal_gru: 'Causal-GRU', online_indiv_vmm: '在线 VMM',
+      online_fast_forget: '快速遗忘', personal_tuned: '专属微调',
+    },
+    toastNew: '新对局已就绪，请出拳。',
+    toastPreset: '已加载 12 局石→布→剪循环预演，可切换 Fixed-Share 与 L2 模仿对比。',
+    toastSwitch: m => `已切换对手：${m}`,
+    toastFinetune: (n, ms) => `已基于你 ${n} 局记录现场微调专属 LightGBM-Z₃（${ms} ms）。`,
+    toastFinished: '本场对局完成，可在右侧查看完整行为统计。',
+    toastLearningDone: '热身学习完成，专属微调模型已就绪。',
+    reportHeading: '观察学习完成 · 专属 LightGBM-Z₃ 已就绪',
+    launchShowdown: '开始正式决战',
+    camBeatBtn: '三拍倒计时出拳 (Space)', camBeatMode: '三拍倒计时', camHoldMode: '举手稳住出拳 (0.65s)',
+    camAuto: '自动连打', camWait: '等待把手伸入画面...', camWaitSub: '画面任意位置均可识别石头 / 布 / 剪刀',
+    camTipBeat: '按空格键或点击按钮，跟随三拍节拍亮出手势。',
+    camTipHold: '对着镜头稳住清晰手势约 0.65 秒即可自动出拳。',
+  },
+};
+
+const T = () => I18N[lang];
+const EXPERT_COLORS = {
+  lgbm_z3: '#0F826A', xgb_z3: '#6D4C9F', resmlp_z3: '#4F5BD5',
+  causal_gru: '#C48917', online_indiv_vmm: '#2D5DA1',
+  online_fast_forget: '#C94A38', personal_tuned: '#B03A6B',
+};
+
+const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]
+];
+
+/* ============================================================================
+ * 2. WEB AUDIO SYNTHESIZER (SUBTLE)
+ * ============================================================================ */
+let soundEnabled = true;
+let audioCtx = null;
+
+function ensureAudio() {
+  if (!soundEnabled) return null;
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function playTone(freq, dur, type = 'sine', vol = 0.12, delay = 0, slideTo = null) {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(vol, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.start(now); osc.stop(now + dur + 0.02);
+}
+const SFX = {
+  beat(step) { if (step < 3) playTone(220 + step * 35, 0.11, 'triangle', 0.14, 0, 150); else playTone(660, 0.14, 'sine', 0.15, 0); },
+  win() { playTone(523.25, 0.12, 'triangle', 0.13, 0); playTone(659.25, 0.16, 'sine', 0.14, 0.07); },
+  loss() { playTone(210, 0.16, 'triangle', 0.12, 0, 130); },
+  tie() { playTone(440, 0.10, 'sine', 0.10, 0); },
+  lock() { playTone(700, 0.06, 'sine', 0.09, 0); },
+};
+
+/* ============================================================================
+ * 3. 21-LANDMARK HAND GESTURE CLASSIFIER & WEBCAM CONTROLLER
+ * ============================================================================ */
+function dist2d(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function cosAngle(a, b, c) {
+  const v1x = b.x - a.x, v1y = b.y - a.y, v2x = c.x - b.x, v2y = c.y - b.y;
+  const n1 = Math.hypot(v1x, v1y), n2 = Math.hypot(v2x, v2y);
+  return (n1 < 1e-6 || n2 < 1e-6) ? 0 : (v1x * v2x + v1y * v2y) / (n1 * n2);
+}
+function classifyRpsLandmarks(lms) {
+  if (!lms || lms.length < 21) return { move: null, label: 'none', confidence: 0, fingers: {} };
+  const wrist = lms[0];
+  const palmScale = Math.max(1e-4, dist2d(wrist, lms[9]));
+  const chains = { index: [5,6,7,8], middle: [9,10,11,12], ring: [13,14,15,16], pinky: [17,18,19,20] };
+  const extended = {}, ratios = {};
+  for (const [name, [m, p, d, t]] of Object.entries(chains)) {
+    const dTip = dist2d(lms[t], wrist), dDip = dist2d(lms[d], wrist), dPip = Math.max(1e-5, dist2d(lms[p], wrist));
+    const ratio = dTip / dPip, straight = cosAngle(lms[m], lms[p], lms[t]);
+    extended[name] = (ratio > 1.13 && dTip > dDip * 0.98 && straight > 0.32) || (ratio > 1.28 && straight > 0.15);
+    ratios[name] = ratio;
+  }
+  const dThumbTipP = dist2d(lms[4], lms[17]), dThumbMcpP = Math.max(1e-5, dist2d(lms[2], lms[17]));
+  extended.thumb = (dThumbTipP / dThumbMcpP > 1.18) && (dist2d(lms[4], lms[5]) / palmScale > 0.42);
+  const mainCount = (+extended.index) + (+extended.middle) + (+extended.ring) + (+extended.pinky);
+  let move = null, label = 'uncertain', conf = 0;
+  if (mainCount === 0) {
+    move = 0; label = 'rock';
+    const avgR = (ratios.index + ratios.middle + ratios.ring + ratios.pinky) / 4;
+    conf = Math.min(0.99, Math.max(0.75, 1.05 - Math.max(0, avgR - 0.85) * 0.60));
+  } else if (extended.index && extended.middle && !extended.ring && !extended.pinky) {
+    move = 2; label = 'scissors';
+    conf = Math.min(0.99, Math.max(0.80, 0.85 + Math.min(0.14, (dist2d(lms[8], lms[12]) / palmScale) * 0.25)));
+  } else if (extended.index && extended.middle && !extended.pinky && (ratios.ring < Math.min(ratios.index, ratios.middle) - 0.22)) {
+    move = 2; label = 'scissors'; conf = 0.82;
+  } else if (mainCount === 4 || (mainCount === 3 && extended.thumb)) {
+    move = 1; label = 'paper'; conf = (mainCount === 4 && extended.thumb) ? 0.96 : (mainCount === 4 ? 0.91 : 0.80);
+  }
+  return { move, label, confidence: conf, fingers: extended };
+}
+
+const camState = {
+  open: false, stream: null, landmarker: null, engine: 'wasm', rafId: null,
+  lastVideoTime: -1, lastWasmTs: 0, mode: 'beat', recentMoves: [],
+  stableMove: null, stableConf: 0, holdMove: null, holdStartTs: 0, holdCooldownUntil: 0,
+  beatRunning: false, beatTimers: [], waitingCaptureResolve: null,
+  captureCanvas: document.createElement('canvas'),
+};
+
+function pickPrimaryHand(hands) {
+  if (!hands || !hands.length) return null;
+  if (hands.length === 1) return hands[0];
+  let best = hands[0], bestArea = -1;
+  for (const h of hands) {
+    let minX = 1, maxX = 0, minY = 1, maxY = 0;
+    for (const p of h) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+    const area = (maxX - minX) * (maxY - minY);
+    if (area > bestArea) { bestArea = area; best = h; }
+  }
+  return best;
+}
+
+async function initMediaPipeWasmCpu() {
+  if (camState.landmarker) return true;
+  const mod = await import('/static/vendor/mediapipe/vision_bundle.mjs');
+  const fileset = await mod.FilesetResolver.forVisionTasks('/static/vendor/mediapipe/wasm');
+  camState.landmarker = await mod.HandLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate: 'CPU' },
+    runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: 0.25, minHandPresenceConfidence: 0.25, minTrackingConfidence: 0.25,
+  });
+  return true;
+}
+function stopVisionLoops() {
+  if (camState.rafId) { cancelAnimationFrame(camState.rafId); camState.rafId = null; }
+  if (camState._stopServerLoop) { camState._stopServerLoop(); camState._stopServerLoop = null; }
+}
+async function startActiveVisionEngine() {
+  stopVisionLoops();
+  const btnSw = document.getElementById('btnSwitchVisionEngine');
+  if (camState.engine === 'python') {
+    document.getElementById('camEngineBadge').textContent = lang === 'en' ? 'Local Python Vision' : '本机 Python 视觉识别';
+    if (btnSw) btnSw.textContent = lang === 'en' ? 'Switch to Browser WASM' : '切回浏览器 WASM';
+    startServerVisionLoop();
+  } else {
+    document.getElementById('camEngineBadge').textContent = lang === 'en' ? 'Loading Browser WASM...' : '正在加载浏览器 WASM 模型...';
+    try {
+      await initMediaPipeWasmCpu();
+      document.getElementById('camEngineBadge').textContent = lang === 'en' ? 'Browser WASM (On-Device)' : '纯浏览器本地 WASM（画面不出浏览器）';
+      if (btnSw) btnSw.textContent = lang === 'en' ? 'Use Local Python Vision' : '改用本机 Python 加速';
+      camState.lastVideoTime = -1; camState.lastWasmTs = 0;
+      camState.rafId = requestAnimationFrame(browserVisionLoop);
+    } catch (e) {
+      stopCamera();
+      showToast(lang === 'en' ? 'Vision assets unavailable. Run scripts/fetch_vision_assets.py or use keys 1–3.' : '未安装本地视觉组件，可运行 scripts/fetch_vision_assets.py 或直接使用按键 1–3');
+    }
+  }
+}
+async function toggleCamera() {
+  if (camState.open) { stopCamera(); return; }
+  document.getElementById('camStudio').classList.add('open');
+  document.getElementById('camToggle').classList.add('cam-on');
+  updateStaticChrome();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    camState.stream = stream; camState.open = true;
+    const video = document.getElementById('camVideo');
+    video.srcObject = stream; await video.play();
+    if (video.videoWidth > 0 && video.videoHeight > 0) {
+      document.querySelector('.cam-viewport').style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    }
+    updateStaticChrome();
+    await startActiveVisionEngine();
+  } catch (err) {
+    stopCamera();
+    showToast(lang === 'en' ? 'Camera access denied or unavailable.' : '无法打开摄像头，请检查浏览器权限。');
+  }
+}
+function stopCamera() {
+  cancelBeatSequence();
+  camState.open = false;
+  stopVisionLoops();
+  if (camState.stream) { camState.stream.getTracks().forEach(t => t.stop()); camState.stream = null; }
+  const video = document.getElementById('camVideo');
+  if (video) video.srcObject = null;
+  document.getElementById('camStudio').classList.remove('open');
+  document.getElementById('camToggle').classList.remove('cam-on');
+  updateStaticChrome();
+}
+function browserVisionLoop(nowMs) {
+  if (!camState.open || camState.engine !== 'wasm') return;
+  const video = document.getElementById('camVideo');
+  if (video.readyState >= 2 && video.videoWidth > 0 && camState.landmarker && video.currentTime !== camState.lastVideoTime) {
+    camState.lastVideoTime = video.currentTime;
+    try {
+      const ts = Math.max(camState.lastWasmTs + 1, Math.round(nowMs));
+      camState.lastWasmTs = ts;
+      const t0 = performance.now();
+      const res = camState.landmarker.detectForVideo(video, ts);
+      const dt = Math.round(performance.now() - t0);
+      const fpsEl = document.getElementById('camFpsText');
+      if (fpsEl) fpsEl.textContent = `WASM ${dt} ms`;
+      handleDetectedLandmarks(pickPrimaryHand(res && res.handLandmarks), nowMs);
+    } catch (e) {
+      camState.engine = 'python'; startActiveVisionEngine(); return;
+    }
+  }
+  camState.rafId = requestAnimationFrame(browserVisionLoop);
+}
+function startServerVisionLoop() {
+  const video = document.getElementById('camVideo');
+  const c = camState.captureCanvas, ctx = c.getContext('2d');
+  let running = true;
+  camState._stopServerLoop = () => { running = false; };
+  async function pumpFrame() {
+    if (!running || !camState.open || camState.engine !== 'python') return;
+    if (video.readyState < 2 || video.videoWidth <= 0) { setTimeout(pumpFrame, 30); return; }
+    try {
+      const tw = 256, th = Math.max(144, Math.round(tw * (video.videoHeight / video.videoWidth)));
+      if (c.width !== tw || c.height !== th) { c.width = tw; c.height = th; }
+      ctx.drawImage(video, 0, 0, tw, th);
+      const blob = await new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.65));
+      if (!blob || !running) return;
+      const res = await fetch('/api/vision/detect', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      const json = await res.json();
+      handleDetectedLandmarks(json.hand_found ? json.landmarks : null, performance.now());
+    } catch (e) {}
+    if (running && camState.open && camState.engine === 'python') requestAnimationFrame(pumpFrame);
+  }
+  requestAnimationFrame(pumpFrame);
+}
+function handleDetectedLandmarks(lms, nowMs) {
+  const cls = classifyRpsLandmarks(lms);
+  camState.recentMoves.push(cls.move);
+  if (camState.recentMoves.length > 3) camState.recentMoves.shift();
+  const counts = { 0: 0, 1: 0, 2: 0 };
+  for (const m of camState.recentMoves) { if (m === 0 || m === 1 || m === 2) counts[m]++; }
+  let smoothMove = null;
+  for (const m of [0, 1, 2]) { if (counts[m] >= 2) { smoothMove = m; break; } }
+  camState.stableMove = smoothMove;
+  drawHandOverlay(lms, cls);
+  document.getElementById('camGestureIcon').innerHTML = gestureSvg(smoothMove, 26);
+  const lblEl = document.getElementById('camGestureLabel');
+  const metaEl = document.getElementById('camGestureMeta');
+  if (!lms) {
+    lblEl.textContent = T().camWait; metaEl.textContent = T().camWaitSub;
+  } else if (smoothMove !== null) {
+    lblEl.textContent = `${T().moveNames[smoothMove]} (${Math.round(cls.confidence * 100)}%)`;
+    metaEl.textContent = ['thumb','index','middle','ring','pinky'].map(k => cls.fingers[k] ? '●' : '○').join(' ');
+  } else {
+    lblEl.textContent = lang === 'en' ? 'Transitioning...' : '手势过渡中...';
+    metaEl.textContent = T().camWaitSub;
+  }
+  if (camState.waitingCaptureResolve && smoothMove !== null) {
+    const resolve = camState.waitingCaptureResolve; camState.waitingCaptureResolve = null; resolve(smoothMove);
+  }
+  const ring = document.getElementById('holdRing');
+  if (camState.mode === 'hold') {
+    const canPlay = appState && appState.phase !== 'ready_for_showdown' && appState.phase !== 'finished' && !busy;
+    if (!canPlay || nowMs < camState.holdCooldownUntil || smoothMove === null) {
+      camState.holdMove = null; camState.holdStartTs = 0; ring.style.setProperty('--hold', 0);
+    } else {
+      if (camState.holdMove !== smoothMove) { camState.holdMove = smoothMove; camState.holdStartTs = nowMs; }
+      const elapsed = nowMs - camState.holdStartTs;
+      ring.style.setProperty('--hold', Math.min(100, Math.round((elapsed / 650) * 100)));
+      if (elapsed >= 650) {
+        SFX.lock(); camState.holdCooldownUntil = nowMs + 1450; camState.holdMove = null;
+        ring.style.setProperty('--hold', 0); playMove(smoothMove, 'camera');
+      }
+    }
+  } else {
+    ring.style.setProperty('--hold', smoothMove !== null ? 100 : 0);
+  }
+}
+function drawHandOverlay(lms, cls) {
+  const canvas = document.getElementById('camOverlay');
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+    canvas.width = Math.floor(rect.width * dpr); canvas.height = Math.floor(rect.height * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, rect.width, rect.height);
+  if (!lms) { ctx.restore(); return; }
+  const w = rect.width, h = rect.height, px = p => (1 - p.x) * w, py = p => p.y * h;
+  const accent = cls.move === 0 ? '#C94A38' : cls.move === 1 ? '#0F826A' : cls.move === 2 ? '#D99B26' : '#94A3B8';
+  ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+  for (const [a, b] of HAND_CONNECTIONS) {
+    ctx.beginPath(); ctx.moveTo(px(lms[a]), py(lms[a])); ctx.lineTo(px(lms[b]), py(lms[b])); ctx.stroke();
+  }
+  const tips = new Set([4, 8, 12, 16, 20]);
+  for (let i = 0; i < lms.length; i++) {
+    ctx.beginPath(); ctx.arc(px(lms[i]), py(lms[i]), tips.has(i) ? 4.5 : 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = tips.has(i) ? '#FFFFFF' : accent; ctx.fill();
+  }
+  ctx.restore();
+}
+function cancelBeatSequence() {
+  camState.beatRunning = false;
+  camState.beatTimers.forEach(t => clearTimeout(t)); camState.beatTimers = [];
+  if (camState.waitingCaptureResolve) { camState.waitingCaptureResolve(null); camState.waitingCaptureResolve = null; }
+  document.getElementById('camCountdownOverlay').classList.remove('active');
+  document.getElementById('humanCircle').classList.remove('bobbing');
+  document.getElementById('aiCircle').classList.remove('bobbing');
+  const btn = document.getElementById('btnStartBeat');
+  if (btn) btn.textContent = T().camBeatBtn;
+}
+function showBeatStep(big, sub) {
+  const ov = document.getElementById('camCountdownOverlay');
+  ov.classList.add('active');
+  document.getElementById('cdBigText').textContent = big;
+  document.getElementById('cdSubText').textContent = sub;
+}
+async function runBeatRound() {
+  if (!camState.open || camState.beatRunning || busy || !appState) return;
+  if (appState.phase === 'ready_for_showdown' || appState.phase === 'finished') return;
+  camState.beatRunning = true;
+  document.getElementById('btnStartBeat').textContent = lang === 'en' ? 'Counting down...' : '倒计时中...';
+  document.getElementById('humanCircle').classList.add('bobbing');
+  document.getElementById('aiCircle').classList.add('bobbing');
+  const wait = ms => new Promise(res => camState.beatTimers.push(setTimeout(res, ms)));
+  try {
+    showBeatStep(lang === 'en' ? 'ROCK' : '石', ''); SFX.beat(1); await wait(500); if (!camState.beatRunning) return;
+    showBeatStep(lang === 'en' ? 'PAPER' : '布', ''); SFX.beat(2); await wait(500); if (!camState.beatRunning) return;
+    showBeatStep(lang === 'en' ? 'SHOOT' : '出拳', ''); SFX.beat(3); roundReadyTs = performance.now(); await wait(260); if (!camState.beatRunning) return;
+    let captured = camState.stableMove;
+    if (captured === null) {
+      captured = await new Promise(resolve => {
+        camState.waitingCaptureResolve = resolve;
+        camState.beatTimers.push(setTimeout(() => {
+          if (camState.waitingCaptureResolve === resolve) { camState.waitingCaptureResolve = null; resolve(camState.stableMove); }
+        }, 1600));
+      });
+    }
+    document.getElementById('camCountdownOverlay').classList.remove('active');
+    document.getElementById('humanCircle').classList.remove('bobbing');
+    document.getElementById('aiCircle').classList.remove('bobbing');
+    camState.beatRunning = false;
+    document.getElementById('btnStartBeat').textContent = T().camBeatBtn;
+    if (captured === null) { showToast(lang === 'en' ? 'No clear gesture detected.' : '未识别到清晰手势，请重试。'); return; }
+    await playMove(captured, 'camera');
+    const autoChk = document.getElementById('chkAutoBeat');
+    if (autoChk && autoChk.checked && camState.open && camState.mode === 'beat' &&
+        appState && appState.phase !== 'ready_for_showdown' && appState.phase !== 'finished') {
+      camState.beatTimers.push(setTimeout(() => { if (camState.open && camState.mode === 'beat' && autoChk.checked) runBeatRound(); }, 1650));
+    }
+  } catch (e) { cancelBeatSequence(); }
+}
+
+/* ============================================================================
+ * 4. CORE ARENA STATE, GAMEPLAY & LOCALIZED RENDERING
+ * ============================================================================ */
+let appState = null;
+let selectedMode = (params.get('mode') === 'classroom') ? 'classroom' : 'direct';
+let peekEnabled = false;
+let activeChartTab = 'trajectory';
+let busy = false;
+let roundReadyTs = performance.now();
+let lastResultTs = performance.now();
+let humanStreak = 0;
+let aiStreak = 0;
+let whyPanelOpen = false;
+let inspectedRoundRec = null;
+let lastRoundRec = null;
+let lastRoundSource = 'manual';
+let classroomExpanded = false;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function getModelShortName(id) {
+  const dict = T().models;
+  if (dict[id]) return dict[id];
+  const found = (appState?.catalog || []).find(m => m.id === id);
+  return found ? found.short : id;
+}
+
+function updateStaticChrome() {
+  const t = T();
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  document.title = t.pageTitle;
+  document.getElementById('brandTitle').textContent = t.brandTitle;
+  document.getElementById('brandSub').textContent = t.brandSub;
+  document.getElementById('tabClassroom').textContent = t.tabs.classroom;
+  document.getElementById('tabDirect').textContent = t.tabs.direct;
+  document.getElementById('tabLtf').textContent = t.tabs.learn_then_fight;
+  document.getElementById('tabGauntlet').textContent = t.tabs.gauntlet;
+  document.getElementById('tabRand').textContent = t.tabs.randomness_test;
+  document.getElementById('langToggle').textContent = lang === 'en' ? '中文' : 'EN';
+  document.getElementById('camToggleTxt').textContent = camState.open ? t.camOn : t.camOff;
+  document.getElementById('soundToggleTxt').textContent = soundEnabled ? t.soundOn : t.soundOff;
+  document.getElementById('peekToggleTxt').textContent = t.peek;
+  document.getElementById('btnReset').textContent = t.reset;
+  document.getElementById('btnApplyStart').textContent = t.applyStart;
+  document.getElementById('scoreHumanLabel').textContent = t.humanLabel;
+  document.getElementById('controlsHint').textContent = t.controlsHint;
+  document.getElementById('btnPlayerA').textContent = t.playerABtn;
+  document.getElementById('btnCamInline').textContent = camState.open ? t.camInlineOn : t.camInlineOff;
+  document.getElementById('iconRock').innerHTML = gestureSvg(0, 28);
+  document.getElementById('iconPaper').innerHTML = gestureSvg(1, 28);
+  document.getElementById('iconScissors').innerHTML = gestureSvg(2, 28);
+  document.getElementById('lblRock').textContent = t.moveNames[0];
+  document.getElementById('lblPaper').textContent = t.moveNames[1];
+  document.getElementById('lblScissors').textContent = t.moveNames[2];
+  document.getElementById('keyRock').textContent = t.keys[0];
+  document.getElementById('keyPaper').textContent = t.keys[1];
+  document.getElementById('keyScissors').textContent = t.keys[2];
+  document.getElementById('btnToggleWhy').textContent = t.whyBtn;
+  document.getElementById('whyEvHead').innerHTML = t.whyHead;
+  document.getElementById('whyFootnote').textContent = t.whyFoot;
+  document.getElementById('chartCardTitle').textContent = t.chartTitle;
+  document.getElementById('ctTraj').textContent = t.ctTraj;
+  document.getElementById('ctWeights').textContent = t.ctWeights;
+  document.getElementById('ctRt').textContent = t.ctRt;
+  document.getElementById('replayTitle').textContent = t.replayTitle;
+  document.getElementById('lbTitle').textContent = t.lbTitle;
+  document.getElementById('lbBadge').textContent = t.lbBadge;
+  document.getElementById('lbDesc').textContent = t.lbDesc;
+  document.getElementById('lbHead').innerHTML = t.lbHead;
+  document.getElementById('fpTitle').textContent = t.fpTitle;
+  document.getElementById('moveDistLbl').textContent = t.moveDistLbl;
+  document.getElementById('hMargLbl').textContent = t.hMargLbl;
+  document.getElementById('hCondLbl').textContent = t.hCondLbl;
+  document.getElementById('phenoTitle').textContent = t.phenoTitle;
+  document.getElementById('phenoBadge').textContent = t.phenoBadge;
+  document.getElementById('randCircleLbl').textContent = t.scoreLbl;
+  document.getElementById('diffSummaryTitle').textContent = t.diffTitle;
+  document.getElementById('diffSummaryBody').innerHTML = t.diffHtml;
+  document.getElementById('reportHeading').textContent = t.reportHeading;
+  document.getElementById('btnLaunchShowdown').textContent = t.launchShowdown;
+  document.getElementById('camModeBeat').textContent = t.camBeatMode;
+  document.getElementById('camModeHold').textContent = t.camHoldMode;
+  document.getElementById('btnStartBeat').textContent = t.camBeatBtn;
+  document.getElementById('chkAutoBeatLbl').textContent = t.camAuto;
+  document.getElementById('camTipText').textContent = camState.mode === 'beat' ? t.camTipBeat : t.camTipHold;
+  document.getElementById('camGestureIcon').innerHTML = gestureSvg(camState.stableMove, 26);
+  syncClassroomBodyClass();
+}
+
+function syncClassroomBodyClass() {
+  const isCls = selectedMode === 'classroom';
+  document.body.classList.toggle('classroom-mode', isCls);
+  document.body.classList.toggle('classroom-expanded', isCls && classroomExpanded);
+  const btnExp = document.getElementById('btnToggleClassroomAnalysis');
+  if (btnExp) {
+    btnExp.style.display = isCls ? 'inline-flex' : 'none';
+    btnExp.textContent = classroomExpanded ? T().collapseAnalysis : T().expandAnalysis;
+  }
+}
+
+function renderConfigFields(mode) {
+  syncClassroomBodyClass();
+  const c = T().cfg, m = T().models;
+  const prevModel = document.getElementById('cfgModel')?.value;
+  const prevPolicy = document.getElementById('cfgPolicy')?.value;
+  const prevTarget = document.getElementById('cfgTarget')?.value;
+  const box = document.getElementById('configFields');
+
+  if (mode === 'classroom') {
+    box.innerHTML = `
+      <div class="field">
+        <span>${c.opponent}</span>
+        <select id="cfgModel">
+          <option value="fixed_share_meta">${m.fixed_share_meta}</option>
+          <option value="l2_mimic">${m.l2_mimic}</option>
+          <option value="lgbm_z3">${m.lgbm_z3}</option>
+          <option value="ensemble_z3">${m.ensemble_z3}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.policy}</span>
+        <select id="cfgPolicy">
+          <option value="bayes_optimal">${c.polEv}</option>
+          <option value="pure_counter">${c.polPure}</option>
+          <option value="soft_exploit">${c.polSoft}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.rounds}</span>
+        <select id="cfgTarget">
+          <option value="0" selected>${c.freeDemo}</option>
+          <option value="12">${c.r12}</option>
+          <option value="20">${c.r20}</option>
+        </select>
+      </div>
+      <button type="button" class="btn-secondary" id="btnPresetLoop">${c.demoBtn}</button>`;
+    const btnPreset = document.getElementById('btnPresetLoop');
+    if (btnPreset) btnPreset.addEventListener('click', runPresetLoopDemo);
+  } else if (mode === 'direct') {
+    box.innerHTML = `
+      <div class="field">
+        <span>${c.opponent}</span>
+        <select id="cfgModel">
+          <option value="fixed_share_meta">${m.fixed_share_meta}</option>
+          <option value="ensemble_z3">${m.ensemble_z3}</option>
+          <option value="lgbm_z3">${m.lgbm_z3}</option>
+          <option value="xgb_z3">${m.xgb_z3}</option>
+          <option value="causal_gru">${m.causal_gru}</option>
+          <option value="online_vmm">${m.online_vmm}</option>
+          <option value="l2_mimic">${m.l2_mimic}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.policy}</span>
+        <select id="cfgPolicy">
+          <option value="bayes_optimal">${c.polEv}</option>
+          <option value="pure_counter">${c.polPure}</option>
+          <option value="soft_exploit">${c.polSoft}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.rounds}</span>
+        <select id="cfgTarget">
+          <option value="0">${c.freeDemo}</option>
+          <option value="20">${c.r20}</option>
+          <option value="30">${c.r30}</option>
+          <option value="50">${c.r50}</option>
+        </select>
+      </div>`;
+  } else if (mode === 'learn_then_fight') {
+    box.innerHTML = `
+      <div class="field">
+        <span>${c.warmupN}</span>
+        <input id="cfgWarmup" type="number" min="5" max="80" value="15" style="width:62px;" />
+        <span>${c.roundsUnit}</span>
+      </div>
+      <div class="field">
+        <span>${c.warmupBot}</span>
+        <select id="cfgWarmupBot">
+          <option value="uniform">${m.warmup_uniform}</option>
+          <option value="l2_mimic">${m.warmup_l2_mimic}</option>
+          <option value="l1_self_plus">${m.warmup_l1_self_plus}</option>
+          <option value="l3_wsls_bot">${m.warmup_l3_wsls_bot}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.showdownModel}</span>
+        <select id="cfgModel">
+          <option value="fixed_share_meta">${m.fixed_share_meta}</option>
+          <option value="personal_tuned">${m.personal_tuned}</option>
+          <option value="ensemble_z3">${m.ensemble_z3}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.showdownLen}</span>
+        <select id="cfgTarget">
+          <option value="30">${c.r30}</option>
+          <option value="20">${c.r20}</option>
+          <option value="50">${c.r50}</option>
+          <option value="0">${c.freeDemo}</option>
+        </select>
+      </div>`;
+  } else if (mode === 'gauntlet') {
+    box.innerHTML = `
+      <div class="field">
+        <span>${c.stageLen}</span>
+        <select id="cfgStageLen">
+          <option value="5">${c.stageOpt(5)}</option>
+          <option value="10" selected>${c.stageOpt(10)}</option>
+          <option value="15">${c.stageOpt(15)}</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>${c.policy}</span>
+        <select id="cfgPolicy">
+          <option value="bayes_optimal">${c.polEv}</option>
+          <option value="pure_counter">${c.polPure}</option>
+          <option value="soft_exploit">${c.polSoft}</option>
+        </select>
+      </div>`;
+  } else {
+    box.innerHTML = `
+      <div class="field">
+        <span>${c.randLen}</span>
+        <select id="cfgTarget">
+          <option value="30">${c.r30}</option>
+          <option value="50" selected>${c.r50}</option>
+          <option value="100">${c.r100}</option>
+        </select>
+      </div>
+      <div style="font-size:12px;color:var(--ink-muted);">${c.randNote}</div>`;
+  }
+  if (prevModel && document.getElementById('cfgModel') && [...document.getElementById('cfgModel').options].some(o => o.value === prevModel)) document.getElementById('cfgModel').value = prevModel;
+  if (prevPolicy && document.getElementById('cfgPolicy')) document.getElementById('cfgPolicy').value = prevPolicy;
+  if (prevTarget && document.getElementById('cfgTarget') && [...document.getElementById('cfgTarget').options].some(o => o.value === prevTarget)) document.getElementById('cfgTarget').value = prevTarget;
+}
+
+async function runPresetLoopDemo() {
+  if (busy) return;
+  cancelBeatSequence();
+  const elModel = document.getElementById('cfgModel');
+  const elPolicy = document.getElementById('cfgPolicy');
+  const elTarget = document.getElementById('cfgTarget');
+  busy = true;
+  try {
+    const res = await fetch('/api/session/preset_demo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: selectedMode,
+        active_model: elModel ? elModel.value : 'fixed_share_meta',
+        policy: elPolicy ? elPolicy.value : 'bayes_optimal',
+        target_rounds: elTarget ? parseInt(elTarget.value, 10) || 0 : 0,
+      }),
+    });
+    const data = await res.json();
+    if (!data.ok) return;
+    appState = data.state;
+    humanStreak = 0; aiStreak = 0;
+    inspectedRoundRec = data.last_round;
+    lastRoundRec = data.last_round;
+    lastRoundSource = 'manual';
+    if (data.last_round) updateClashWithLastRound(data.last_round, 'manual', true);
+    renderAll();
+    showToast(T().toastPreset);
+  } finally { busy = false; }
+}
+
+async function createNewSession() {
+  cancelBeatSequence();
+  const payload = { mode: selectedMode };
+  const elModel = document.getElementById('cfgModel');
+  const elPolicy = document.getElementById('cfgPolicy');
+  const elTarget = document.getElementById('cfgTarget');
+  const elWarmup = document.getElementById('cfgWarmup');
+  const elWarmupBot = document.getElementById('cfgWarmupBot');
+  const elStageLen = document.getElementById('cfgStageLen');
+  if (elModel) payload.active_model = elModel.value;
+  if (elPolicy) payload.policy = elPolicy.value;
+  if (elTarget) payload.target_rounds = parseInt(elTarget.value, 10) || 0;
+  if (elWarmup) payload.warmup_rounds = parseInt(elWarmup.value, 10) || 15;
+  if (elWarmupBot) payload.warmup_bot = elWarmupBot.value;
+  if (elStageLen) payload.gauntlet_stage_len = parseInt(elStageLen.value, 10) || 10;
+
+  busy = true;
+  try {
+    const res = await fetch('/api/session/new', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    appState = data.state;
+    humanStreak = 0; aiStreak = 0;
+    inspectedRoundRec = null; lastRoundRec = null; whyPanelOpen = false;
+    roundReadyTs = performance.now(); lastResultTs = performance.now();
+    resetClashDisplay();
+    renderAll();
+  } finally { busy = false; }
+}
+
+function resetClashDisplay() {
+  const t = T();
+  document.getElementById('clashStage').className = 'clash-stage';
+  document.getElementById('humanCircle').className = 'hand-circle';
+  document.getElementById('aiCircle').className = 'hand-circle';
+  document.getElementById('humanHand').innerHTML = gestureSvg(null, 38);
+  document.getElementById('aiHand').innerHTML = gestureSvg(null, 38);
+  document.getElementById('humanMoveLabel').textContent = t.waitingMove;
+  document.getElementById('humanRtLabel').textContent = t.inputHintShort;
+  document.getElementById('aiMoveLabel').textContent = t.aiReady;
+  const vb = document.getElementById('verdictBadge');
+  vb.className = 'verdict-badge'; vb.textContent = t.readyBadge;
+  document.getElementById('verdictSub').textContent = t.readySub;
+  document.getElementById('lastPredCaption').textContent = t.predCaption;
+  document.getElementById('lastPredHit').textContent = '—';
+  document.getElementById('streakStrip').className = 'streak-strip';
+  document.getElementById('whyPanel').classList.remove('open');
+  document.getElementById('btnToggleWhy').style.display = 'none';
+  setProbBar('barR', 'barP', 'barS', [1/3, 1/3, 1/3]);
+}
+
+function formatDecisionSummary(rec) {
+  const ex = rec.decision_explanation;
+  if (lang === 'zh') return { strategy: ex.strategy_label, summary: ex.summary, note: ex.outcome_note };
+  const m = T().moveNames;
+  const p = rec.active_probs.map(x => Math.round(x * 100));
+  const polMap = { bayes_optimal: 'Expected Net Score', pure_counter: 'Pure Counter (Argmax)', soft_exploit: 'Soft Exploration' };
+  const strategy = polMap[ex.policy] || ex.policy;
+  const topM = m[ex.top_pred_move];
+  const botM = m[ex.bot_move];
+  const chosenAct = (ex.actions || []).find(a => a.chosen);
+  const evStr = chosenAct ? (chosenAct.ev >= 0 ? `+${chosenAct.ev.toFixed(2)}` : chosenAct.ev.toFixed(2)) : '';
+  const summary = `Predicted probabilities: Rock ${p[0]}%, Paper ${p[1]}%, Scissors ${p[2]}% (most likely: ${topM}). Under ${strategy}, AI played ${botM}${evStr ? ` (expected net ${evStr})` : ''}.`;
+  let note = '';
+  if (rec.ai_predicted_correctly && rec.outcome === 1) {
+    note = `Note: AI predicted ${topM} accurately, yet ${botM} maximized expected net score and resulted in a tie.`;
+  }
+  return { strategy, summary, note };
+}
+
+function renderWhyPanel(rec) {
+  const panel = document.getElementById('whyPanel');
+  const btn = document.getElementById('btnToggleWhy');
+  if (!rec || !rec.decision_explanation) { panel.classList.remove('open'); btn.style.display = 'none'; return; }
+  btn.style.display = 'inline-flex';
+  const ex = rec.decision_explanation;
+  const fmt = formatDecisionSummary(rec);
+  document.getElementById('whyTitle').textContent = T().whyTitle(rec.round);
+  document.getElementById('whyStrategyPill').textContent = fmt.strategy;
+  document.getElementById('whySummary').innerHTML =
+    `<div>${fmt.summary}</div>` +
+    (fmt.note ? `<div style="margin-top:4px;font-weight:600;color:var(--cobalt);">${fmt.note}</div>` : '');
+  const isRuleBot = ['uniform_random', 'l2_mimic', 'warmup_uniform', 'warmup_l1_self_plus', 'warmup_l2_mimic', 'warmup_l3_wsls_bot'].includes(ex.effective_model);
+  document.getElementById('whyEvTable').style.display = isRuleBot ? 'none' : 'table';
+  if (!isRuleBot) {
+    document.getElementById('whyEvBody').innerHTML = ex.actions.map(a => {
+      const evSign = a.ev >= 0 ? `+${a.ev.toFixed(2)}` : a.ev.toFixed(2);
+      return `<tr class="${a.chosen ? 'ev-chosen' : ''}">
+        <td>${T().moveNames[a.move]}${a.chosen ? ` <span class="pill teal" style="font-size:10px;padding:1px 6px;">${T().whyChosen}</span>` : ''}</td>
+        <td>${Math.round(a.win_prob * 100)}%</td>
+        <td>${Math.round(a.lose_prob * 100)}%</td>
+        <td>${Math.round(a.tie_prob * 100)}%</td>
+        <td class="mono">${evSign}</td>
+      </tr>`;
+    }).join('');
+  }
+  panel.classList.toggle('open', whyPanelOpen);
+}
+
+window.inspectRoundByNum = function(roundNum) {
+  const found = (appState?.recent_history || []).find(h => h.round === roundNum);
+  if (!found) return;
+  inspectedRoundRec = found; whyPanelOpen = true; renderWhyPanel(found);
+  document.getElementById('whyPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+function setProbBar(idR, idP, idS, probs) {
+  const sh = T().moveShort;
+  const pR = Math.round(probs[0] * 100);
+  const pP = Math.round(probs[1] * 100);
+  const pS = Math.max(0, 100 - pR - pP);
+  const eR = document.getElementById(idR), eP = document.getElementById(idP), eS = document.getElementById(idS);
+  eR.style.width = `${pR}%`; eR.textContent = pR >= 16 ? `${sh[0]} ${pR}%` : '';
+  eP.style.width = `${pP}%`; eP.textContent = pP >= 16 ? `${sh[1]} ${pP}%` : '';
+  eS.style.width = `${pS}%`; eS.textContent = pS >= 16 ? `${sh[2]} ${pS}%` : '';
+}
+
+async function playMove(moveInt, source = 'manual') {
+  if (busy || !appState) return;
+  if (appState.phase === 'ready_for_showdown' || appState.phase === 'finished') return;
+  busy = true;
+  const now = performance.now();
+  const rtMs = Math.max(100, Math.min(15000, now - roundReadyTs));
+  const vtMs = Math.max(150, Math.min(15000, now - lastResultTs));
+  try {
+    const res = await fetch(`/api/session/${appState.session_id}/play`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ human_move: moveInt, rt_ms: rtMs, viewtime_ms: vtMs, teaching_peek: peekEnabled }),
+    });
+    const data = await res.json();
+    if (!data.ok) { if (data.state) { appState = data.state; renderAll(); } return; }
+    appState = data.state;
+    inspectedRoundRec = data.last_round;
+    lastRoundRec = data.last_round;
+    lastRoundSource = source;
+    updateClashWithLastRound(data.last_round, source, false);
+    renderAll();
+    if (data.just_finished_learning) { cancelBeatSequence(); showToast(T().toastLearningDone); }
+    else if (data.finished) { cancelBeatSequence(); showToast(T().toastFinished); }
+    lastResultTs = performance.now(); roundReadyTs = performance.now();
+  } finally { busy = false; }
+}
+
+function triggerAnim(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+function updateClashWithLastRound(r, source, silent = false) {
+  const t = T();
+  const stage = document.getElementById('clashStage');
+  const hCircle = document.getElementById('humanCircle');
+  const aCircle = document.getElementById('aiCircle');
+  const vb = document.getElementById('verdictBadge');
+  const vSub = document.getElementById('verdictSub');
+
+  document.getElementById('humanHand').innerHTML = gestureSvg(r.human_move, 38);
+  document.getElementById('aiHand').innerHTML = gestureSvg(r.bot_move, 38);
+  document.getElementById('humanMoveLabel').textContent = t.youPlayed(t.moveNames[r.human_move], source === 'camera');
+  document.getElementById('humanRtLabel').textContent = t.rtLabel(Math.round(r.rt_ms));
+  document.getElementById('aiMoveLabel').textContent = t.aiPlayed(t.moveNames[r.bot_move]);
+
+  stage.className = 'clash-stage';
+  hCircle.className = 'hand-circle';
+  aCircle.className = 'hand-circle';
+
+  if (r.outcome === 2) {
+    if (!silent) { humanStreak++; aiStreak = 0; triggerAnim(document.getElementById('deltaHuman'), 'fly'); SFX.win(); }
+    stage.classList.add('fx-win'); hCircle.classList.add('winner'); aCircle.classList.add('loser');
+    vb.className = 'verdict-badge win'; vb.textContent = t.verdictWin(humanStreak);
+    vSub.textContent = r.ai_predicted_correctly ? t.verdictWinSubHit : t.verdictWinSubMiss;
+  } else if (r.outcome === 0) {
+    if (!silent) { aiStreak++; humanStreak = 0; triggerAnim(document.getElementById('deltaAi'), 'fly'); SFX.loss(); }
+    stage.classList.add('fx-loss'); hCircle.classList.add('loser'); aCircle.classList.add('ai-winner');
+    vb.className = 'verdict-badge loss';
+    vb.textContent = r.ai_predicted_correctly ? t.verdictLossHit(aiStreak) : t.verdictLossPlain(aiStreak);
+    const pTop = Math.round(Math.max(...r.active_probs) * 100);
+    vSub.textContent = r.ai_predicted_correctly ? t.verdictLossSubHit(pTop, t.moveNames[r.human_move]) : t.verdictLossSubEv;
+  } else {
+    if (!silent) { humanStreak = 0; aiStreak = 0; SFX.tie(); }
+    stage.classList.add('fx-tie');
+    vb.className = 'verdict-badge tie'; vb.textContent = t.verdictTie;
+    vSub.textContent = t.verdictTieSub(t.moveNames[r.human_move]);
+  }
+
+  const ss = document.getElementById('streakStrip');
+  if (humanStreak >= 2) { ss.className = 'streak-strip show human-hot'; ss.textContent = t.streakHuman(humanStreak); }
+  else if (aiStreak >= 2) { ss.className = 'streak-strip show ai-hot'; ss.textContent = t.streakAi(aiStreak); }
+  else { ss.className = 'streak-strip'; }
+
+  document.getElementById('lastPredCaption').textContent = t.predCaptionR(r.round);
+  const hitEl = document.getElementById('lastPredHit');
+  hitEl.textContent = r.ai_predicted_correctly ? t.predHit : t.predMiss;
+  hitEl.style.color = r.ai_predicted_correctly ? 'var(--coral)' : 'var(--teal)';
+  setProbBar('barR', 'barP', 'barS', r.active_probs);
+}
+
+async function triggerShowdown() {
+  if (!appState || busy) return;
+  busy = true;
+  try {
+    const elModel = document.getElementById('cfgModel');
+    const res = await fetch(`/api/session/${appState.session_id}/start_showdown`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active_model: elModel ? elModel.value : 'fixed_share_meta' }),
+    });
+    const data = await res.json();
+    appState = data.state; humanStreak = 0; aiStreak = 0; roundReadyTs = performance.now();
+    renderAll();
+  } finally { busy = false; }
+}
+
+async function triggerQuickFinetune() {
+  if (!appState || busy) return;
+  busy = true;
+  try {
+    const res = await fetch(`/api/session/${appState.session_id}/finetune`, { method: 'POST' });
+    const data = await res.json();
+    if (!data.ok) { showToast(data.reason || (lang === 'en' ? 'Play at least 4 rounds first.' : '请先进行至少 4 局再微调')); return; }
+    appState = data.state; renderAll();
+    showToast(T().toastFinetune(appState.personal_trained_rounds, data.fit_ms));
+  } finally { busy = false; }
+}
+
+window.createNewSession = createNewSession;
+window.switchModelLive = async function(modelId) {
+  if (!appState || (appState.mode !== 'direct' && appState.mode !== 'classroom') || busy) return;
+  busy = true;
+  try {
+    const res = await fetch(`/api/session/${appState.session_id}/config`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active_model: modelId }),
+    });
+    const data = await res.json();
+    appState = data.state;
+    const sel = document.getElementById('cfgModel');
+    if (sel && [...sel.options].some(o => o.value === modelId)) sel.value = modelId;
+    renderAll();
+    showToast(T().toastSwitch(getModelShortName(modelId)));
+  } finally { busy = false; }
+};
+
+function renderLast12Bar() {
+  const bar = document.getElementById('last12Bar');
+  const hist = (appState?.recent_history || []).slice(-12);
+  const clsMap = { 0: 'm12-r', 1: 'm12-p', 2: 'm12-s' };
+  const t = T();
+  if (!hist.length) {
+    bar.innerHTML = `<span class="last12-lbl">${t.last12Empty}</span><span style="font-size:11.5px;color:var(--ink-faint);">${t.last12Wait}</span>`;
+    return;
+  }
+  const pills = hist.map(r => {
+    const mark = r.ai_predicted_correctly ? '●' : '○';
+    return `<span class="m12-pill ${clsMap[r.human_move]}" onclick="inspectRoundByNum(${r.round})" title="#${r.round} ${t.moveNames[r.human_move]}">#${r.round} ${t.moveShort[r.human_move]} <span class="m12-hit">${mark}</span></span>`;
+  }).join('');
+  const c = appState?.analytics?.move_counts || [0, 0, 0];
+  bar.innerHTML = `<span class="last12-lbl">${t.last12Prefix(hist.length, c)}</span>${pills}`;
+}
+
+function renderAll() {
+  if (!appState) return;
+  updateStaticChrome();
+  renderPhaseBanner();
+  renderLearningModal();
+  renderLast12Bar();
+  renderScoreboardAndCommit();
+  if (lastRoundRec) updateClashWithLastRound(lastRoundRec, lastRoundSource, true);
+  else resetClashDisplay();
+  if (inspectedRoundRec) renderWhyPanel(inspectedRoundRec);
+  renderLeaderboard();
+  renderFingerprint();
+  renderPhenotypeAndInsights();
+  renderReplayStrip();
+  drawMainChart();
+
+  const btnFt = document.getElementById('btnQuickFinetune');
+  btnFt.disabled = (appState.score.rounds < 4 || appState.phase === 'finished');
+  btnFt.textContent = T().finetuneBtn(appState.personal_ready ? appState.score.rounds : 0);
+
+  const lockButtons = (appState.phase === 'ready_for_showdown' || appState.phase === 'finished');
+  ['btnRock', 'btnPaper', 'btnScissors'].forEach(id => { document.getElementById(id).disabled = lockButtons; });
+}
+
+function renderPhaseBanner() {
+  const s = appState, isEn = lang === 'en';
+  const banner = document.getElementById('phaseBanner');
+  const title = document.getElementById('phaseTitle');
+  const badge = document.getElementById('phaseBadge');
+  const desc = document.getElementById('phaseDesc');
+  const extra = document.getElementById('phaseExtra');
+  banner.className = 'phase-banner'; extra.innerHTML = '';
+
+  if (s.mode === 'classroom') {
+    const presetTag = s.is_preset_demo
+      ? `<span class="pill amber" style="margin-left:6px;">${isEn ? '12-Round Cycle Demo' : '预设 12 局循环演示'}</span>` : '';
+    const peekTag = peekEnabled
+      ? `<span class="pill amber" style="margin-left:6px;">${isEn ? 'Teaching Peek (Non-Blind)' : '教学透视（不计入盲测）'}</span>` : '';
+    title.innerHTML = `${isEn ? 'Classroom Mode · Opponent: ' : '课堂演示模式 · 对手：'}${getModelShortName(s.effective_model)}${presetTag}${peekTag}`;
+    badge.className = s.phase === 'finished' ? 'pill teal' : 'pill cobalt';
+    badge.textContent = s.phase === 'finished'
+      ? (isEn ? `Completed (${s.score.rounds})` : `已完成 (${s.score.rounds})`)
+      : (s.target_rounds > 0 ? `${s.score.rounds} / ${s.target_rounds}` : (isEn ? `${s.score.rounds} rounds` : `已进行 ${s.score.rounds} 局`));
+    desc.textContent = isEn
+      ? 'Focused single-screen stage for live demonstrations. Compare Fixed-Share predictive AI against the L2 Mimic bot.'
+      : '首屏聚焦最近 12 拳、实时预测与决策拆解，可随时切换 L2 模仿与预测型 AI 对比同一段循环。';
+  } else if (s.mode === 'direct') {
+    title.textContent = `${isEn ? 'Direct Duel · Opponent: ' : '直接挑战 · 对手：'}${getModelShortName(s.effective_model)}`;
+    badge.className = 'pill cobalt';
+    badge.textContent = s.target_rounds > 0 ? `${s.score.rounds} / ${s.target_rounds}` : (isEn ? 'Open Match' : '自由局');
+    desc.textContent = isEn
+      ? 'AI predicts and adapts from Round 1. All 6 flagship models evaluate your sequence simultaneously in the shadow leaderboard.'
+      : 'AI 从第 1 局起实时推理并适应你的习惯；右侧同步记录全部六大模型的盲测战绩。';
+  } else if (s.mode === 'learn_then_fight') {
+    if (s.phase === 'learning') {
+      banner.classList.add('learning');
+      const pct = Math.min(100, Math.round((s.warmup_score.rounds / s.warmup_rounds) * 100));
+      title.textContent = isEn ? `Phase 1: Observing (${s.warmup_score.rounds} / ${s.warmup_rounds})` : `第一阶段：观察学习期 (${s.warmup_score.rounds} / ${s.warmup_rounds} 局)`;
+      badge.className = 'pill cobalt'; badge.textContent = `${pct}%`;
+      desc.textContent = isEn
+        ? `Playing against ${getModelShortName(s.effective_model)}. After ${s.warmup_rounds} rounds, a personal LightGBM-Z₃ model will fine-tune on your play.`
+        : `当前热身对手为「${getModelShortName(s.effective_model)}」，满 ${s.warmup_rounds} 局后将现场训练你的专属 LightGBM-Z₃。`;
+      extra.innerHTML = `<div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>`;
+    } else if (s.phase === 'ready_for_showdown') {
+      banner.classList.add('showdown');
+      title.textContent = isEn ? `Warmup Complete (${s.warmup_rounds} rounds)` : `已完成 ${s.warmup_rounds} 局观察与微调`;
+      badge.className = 'pill coral'; badge.textContent = isEn ? 'Ready for Showdown' : '等待开启决战';
+      desc.textContent = isEn ? 'Inspect your profile below, then launch the showdown.' : '查看下方习惯剖析后点击「开始正式决战」。';
+    } else {
+      banner.classList.add('showdown');
+      const sd = s.showdown_score;
+      const pct = s.target_rounds > 0 ? Math.min(100, Math.round((sd.rounds / s.target_rounds) * 100)) : 100;
+      title.textContent = isEn ? `Phase 2: Showdown · ${getModelShortName(s.effective_model)}` : `第二阶段：正式决战 · ${getModelShortName(s.effective_model)}`;
+      badge.className = 'pill coral';
+      badge.textContent = s.target_rounds > 0 ? `${sd.rounds} / ${s.target_rounds}` : `${sd.rounds}`;
+      desc.textContent = isEn ? `Scoreboard now tracks Showdown rounds only (${s.warmup_score.rounds} warmup rounds learned).` : `主记分牌已切换为决战期净战绩（已学习 ${s.warmup_score.rounds} 局热身数据）。`;
+      if (s.target_rounds > 0) extra.innerHTML = `<div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--coral)"></div></div>`;
+    }
+  } else if (s.mode === 'gauntlet') {
+    banner.classList.add('showdown');
+    const total = s.gauntlet_stages.length * s.gauntlet_stage_len;
+    title.textContent = isEn ? `6-Model Gauntlet (${s.score.rounds}/${total}) · ${getModelShortName(s.effective_model)}` : `六模型车轮战 (${s.score.rounds}/${total} 局) · ${getModelShortName(s.effective_model)}`;
+    badge.className = 'pill amber'; badge.textContent = isEn ? `${s.gauntlet_stage_len}/stage` : `每关 ${s.gauntlet_stage_len} 局`;
+    desc.textContent = isEn ? 'Progress from Online VMM through Causal-GRU, XGBoost, LightGBM, Ensemble, and Fixed-Share Meta.' : '依次迎战在线 VMM、Causal-GRU、XGBoost、LightGBM、多家族融合与 Fixed-Share 元学习。';
+    const curIdx = Math.min(s.gauntlet_stages.length - 1, Math.floor(s.score.rounds / s.gauntlet_stage_len));
+    extra.innerHTML = `<div class="gauntlet-grid">${s.gauntlet_stages.map((st, idx) => {
+      const cls = idx === curIdx && s.phase !== 'finished' ? 'current' : (st.rounds >= st.target ? 'done' : '');
+      const net = st.human_wins - st.bot_wins;
+      const netStr = st.rounds ? (net > 0 ? `+${net}` : `${net}`) : '—';
+      return `<div class="g-stage ${cls}"><div class="g-name" style="color:${st.color}">G${st.stage} ${st.name}</div><div class="g-score">${st.rounds}/${st.target} · ${netStr}</div></div>`;
+    }).join('')}</div>`;
+  } else {
+    banner.classList.add('randomness');
+    const pct = s.target_rounds > 0 ? Math.min(100, Math.round((s.score.rounds / s.target_rounds) * 100)) : 0;
+    title.textContent = isEn ? `Human Randomness Checkup (${s.score.rounds} / ${s.target_rounds})` : `人类随机性体检 (${s.score.rounds} / ${s.target_rounds} 局)`;
+    badge.className = 'pill teal';
+    badge.textContent = s.analytics.randomness_score == null ? T().waitingSample : `${s.analytics.randomness_score}`;
+    desc.textContent = isEn ? 'Opponent plays uniform random (1/3 each). Test whether 6 models can still beat 33.3% against your sequence.' : '对手完全均匀随机，检验六大 AI 在你的真实出拳序列上能否显著超越 33.3%。';
+    extra.innerHTML = `<div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:var(--teal)"></div></div>`;
+  }
+}
+
+function renderLearningModal() {
+  const modal = document.getElementById('learningModal');
+  const s = appState, isEn = lang === 'en';
+  if (s.mode === 'learn_then_fight' && s.phase === 'ready_for_showdown' && s.learning_report) {
+    const rep = s.learning_report;
+    modal.classList.add('show');
+    document.getElementById('reportSubtitle').textContent = isEn
+      ? `Analyzed ${rep.rounds_learned} rounds and fine-tuned personal LightGBM-Z₃ (${rep.fit_ms} ms)`
+      : `已分析你的 ${rep.rounds_learned} 局出拳并完成专属 LightGBM-Z₃ 微调（耗时 ${rep.fit_ms} ms）`;
+    const bestObs = rep.best_observer ? `${rep.best_observer.short} (${(rep.best_observer.acc * 100).toFixed(1)}%)` : '—';
+    document.getElementById('reportKpis').innerHTML = `
+      <div class="rkpi"><div class="v">${rep.h_marginal.toFixed(2)} / ${rep.h_cond.toFixed(2)}</div><div class="l">${isEn ? 'Marginal / Cond H' : '边缘熵 / 条件熵 (bits)'}</div></div>
+      <div class="rkpi"><div class="v">${Math.round(rep.win_stay * 100)}% / ${Math.round(rep.loss_shift * 100)}%</div><div class="l">${isEn ? 'Win-Stay / Loss-Shift' : '赢留 / 输变倾向'}</div></div>
+      <div class="rkpi"><div class="v">${rep.fav_move}</div><div class="l">${isEn ? 'Most Frequent' : '最偏爱手势'}</div></div>
+      <div class="rkpi"><div class="v" style="font-size:13.5px;color:var(--coral);">${bestObs}</div><div class="l">${isEn ? 'Top Observer' : '热身最强预测'}</div></div>`;
+    document.getElementById('reportInsights').innerHTML = isEn ? '' : rep.findings.map(t => `<li>${t}</li>`).join('');
+  } else { modal.classList.remove('show'); }
+}
+
+function renderScoreboardAndCommit() {
+  const s = appState, t = T();
+  const useShowdown = (s.mode === 'learn_then_fight' && (s.phase === 'showdown' || (s.phase === 'finished' && s.showdown_score.rounds > 0)));
+  const sc = useShowdown ? s.showdown_score : s.score;
+
+  document.getElementById('scoreHuman').textContent = sc.human_wins;
+  document.getElementById('scoreAi').textContent = sc.bot_wins;
+  document.getElementById('scoreHumanSub').textContent = t.winRate((sc.human_win_rate * 100).toFixed(1));
+  document.getElementById('scoreAiLabel').textContent = `AI (${getModelShortName(s.effective_model)})`;
+  document.getElementById('scoreAiSub').textContent = t.aiSub(sc.ai_hits || 0, sc.rounds, (sc.ai_acc * 100).toFixed(1), (sc.bot_win_rate * 100).toFixed(1));
+  document.getElementById('scoreRound').textContent = useShowdown ? t.sdRoundNum(sc.rounds) : t.roundNum(sc.rounds);
+  document.getElementById('scoreTies').textContent = t.ties(sc.ties);
+
+  const netPill = document.getElementById('scoreNetPill');
+  if (sc.net_human > 0) { netPill.className = 'pill teal'; netPill.textContent = t.leadHuman(sc.net_human); }
+  else if (sc.net_human < 0) { netPill.className = 'pill coral'; netPill.textContent = t.leadAi(-sc.net_human); }
+  else { netPill.className = 'pill'; netPill.textContent = t.leadEven; }
+
+  document.getElementById('aiModelSub').textContent = getModelShortName(s.effective_model);
+
+  const cb = document.getElementById('commitBar');
+  const ct = document.getElementById('commitText');
+  const ch = document.getElementById('commitHash');
+  const nr = s.next_round;
+  cb.classList.remove('peek-active', 'finished-bar');
+  if (s.phase === 'finished' || nr.finished) {
+    cb.classList.add('finished-bar');
+    ct.textContent = t.commitFinished(sc.rounds, sc.ai_hits || 0, sc.bot_wins, sc.ties, sc.human_wins, sc.net_bot);
+    ch.innerHTML = `<span class="finish-actions"><button type="button" class="btn-secondary" style="padding:3px 9px;font-size:11.5px;" onclick="window.reviewKeyRound()">${t.reviewKeyBtn}</button><button type="button" class="btn-primary" style="padding:3px 9px;font-size:11.5px;" onclick="createNewSession()">${t.playAgainBtn}</button></span>`;
+  } else if (peekEnabled) {
+    cb.classList.add('peek-active');
+    const p = nr.peek_probs.map(v => Math.round(v * 100));
+    ct.textContent = t.commitPeek(nr.round, p, t.moveNames[nr.peek_bot_move]);
+    ch.textContent = `#${nr.commit_hash}`;
+  } else {
+    ct.textContent = t.commitLocked(nr.round);
+    ch.textContent = `SHA256 #${nr.commit_hash}`;
+  }
+}
+
+window.reviewKeyRound = function() {
+  const hist = appState?.recent_history || [];
+  if (!hist.length) return;
+  const pick = [...hist].reverse().find(r => r.ai_predicted_correctly && r.outcome === 1) || hist[hist.length - 1];
+  inspectedRoundRec = pick; whyPanelOpen = true; renderWhyPanel(pick);
+  document.getElementById('whyPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+function renderLeaderboard() {
+  const tbody = document.getElementById('lbBody');
+  const canSwitch = appState.mode === 'direct' || appState.mode === 'classroom';
+  tbody.innerHTML = appState.leaderboard.map((m, idx) => {
+    const accPct = (m.acc * 100).toFixed(1);
+    const recPct = (m.recent15_acc * 100).toFixed(0);
+    const netCls = m.sim_net > 0 ? 'pos' : (m.sim_net < 0 ? 'neg' : '');
+    const netTxt = m.sim_net > 0 ? `+${m.sim_net}` : `${m.sim_net}`;
+    const activeBadge = m.is_active ? `<span class="pill coral" style="font-size:10px;padding:1px 6px;margin-left:4px;">${T().activeTag}</span>` : '';
+    return `<tr class="lb-row ${m.is_active ? 'active-row' : ''}" ${canSwitch ? `onclick="switchModelLive('${m.id}')"` : ''}>
+      <td><div class="model-cell"><span class="m-dot" style="background:${m.color}"></span><div><div class="m-label">${idx + 1}. ${getModelShortName(m.id)}${activeBadge}</div><div class="m-fam">${m.family}</div></div></div></td>
+      <td><div style="font-weight:700;font-variant-numeric:tabular-nums;">${m.n ? `${m.correct}/${m.n} (${accPct}%)` : '0/0'}</div><div class="acc-bar-wrap"><div class="acc-bar-fill" style="width:${m.n ? Math.min(100, m.acc*100) : 0}%;background:${m.color}"></div><div class="acc-nash-tick"></div></div></td>
+      <td class="mono">${m.n ? recPct + '%' : '—'}</td>
+      <td class="mono">${m.n ? m.log_loss.toFixed(3) : '—'}</td>
+      <td style="text-align:right;"><span class="net-tag ${netCls}">${m.n ? netTxt : '0'}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderFingerprint() {
+  const a = appState.analytics, t = T();
+  document.getElementById('randScoreBadge').textContent =
+    a.randomness_score == null ? t.waitingSample : (lang === 'en' ? `Index ${a.randomness_score}` : `参考分 ${a.randomness_score}`);
+
+  const obsBox = document.getElementById('observableSummaryBox');
+  if (lang === 'en') {
+    if (!a.n_rounds) obsBox.textContent = 'Play a round to observe move counts and Z₃ transitions.';
+    else {
+      const c = a.move_counts, tc = a.transition_counts || [0, 0, 0];
+      obsBox.textContent = `Observed ${a.n_rounds} moves: Rock ${c[0]}, Paper ${c[1]}, Scissors ${c[2]}. Adjacent Z₃ shifts: Stay (0) = ${tc[0]}, Shift (+1) = ${tc[1]}, Shift (−1) = ${tc[2]}.`;
+    }
+  } else {
+    obsBox.textContent = a.observable_summary || t.waitingSample;
+  }
+
+  let html = `<div></div>${t.hmCols.map(c => `<div class="hm-hdr">${c}</div>`).join('')}`;
+  for (let r = 0; r < 3; r++) {
+    html += `<div class="hm-row-lbl">${t.hmRows[r]}</div>`;
+    for (let c = 0; c < 3; c++) {
+      const val = a.wsls_matrix[r][c], cnt = a.wsls_counts[r][c];
+      const intensity = Math.min(1, Math.max(0, (val - 0.12) / 0.75));
+      const bg = cnt === 0 ? '#F6F3EC' : `rgba(201, 74, 56, ${(0.08 + intensity * 0.62).toFixed(2)})`;
+      const fg = (cnt > 0 && intensity > 0.52) ? '#FFFFFF' : '#171B22';
+      html += `<div class="hm-cell" style="background:${bg};color:${fg};"><div class="hm-pct">${cnt > 0 ? Math.round(val * 100) + '%' : '—'}</div><div class="hm-cnt">${t.hmTimes(cnt)}</div></div>`;
+    }
+  }
+  document.getElementById('wslsHeatmap').innerHTML = html;
+
+  const p = a.move_probs, sh = t.moveShort;
+  document.getElementById('moveDistText').textContent = a.n_rounds === 0
+    ? t.moveDistWait
+    : `${sh[0]} ${Math.round(p[0]*100)}% (${a.move_counts[0]}) · ${sh[1]} ${Math.round(p[1]*100)}% (${a.move_counts[1]}) · ${sh[2]} ${Math.round(p[2]*100)}% (${a.move_counts[2]})`;
+  document.getElementById('distR').style.width = `${p[0]*100}%`;
+  document.getElementById('distP').style.width = `${p[1]*100}%`;
+  document.getElementById('distS').style.width = `${p[2]*100}%`;
+
+  const maxH = 1.585;
+  document.getElementById('hMargVal').textContent = a.h_marginal == null ? t.waitingSample : `${a.h_marginal.toFixed(3)} / 1.585 bits`;
+  document.getElementById('hCondVal').textContent = a.h_cond == null ? t.waitingSample : `${a.h_cond.toFixed(3)} / 1.585 bits`;
+  document.getElementById('hMargBar').style.width = a.h_marginal == null ? '0%' : `${Math.min(100, (a.h_marginal / maxH) * 100)}%`;
+  document.getElementById('hCondBar').style.width = a.h_cond == null ? '0%' : `${Math.min(100, (a.h_cond / maxH) * 100)}%`;
+}
+
+function renderPhenotypeAndInsights() {
+  const a = appState.analytics, t = T();
+  const hasScore = a.randomness_score != null;
+  document.getElementById('randCircle').style.setProperty('--pct', hasScore ? Math.round(a.randomness_score) : 0);
+  document.getElementById('randCircleNum').textContent = hasScore ? Math.round(a.randomness_score) : '—';
+  if (lang === 'en') {
+    document.getElementById('phenoLabel').textContent = hasScore ? (a.randomness_score >= 70 ? 'Relatively Dispersed' : a.randomness_score >= 45 ? 'Moderately Structured' : 'Strongly Predictable') : 'Waiting for Sample';
+    document.getElementById('phenoDesc').textContent = hasScore
+      ? `Win-stay ${Math.round(a.win_stay * 100)}% · Loss-shift ${Math.round(a.loss_shift * 100)}%. Heuristic index reflects this session only.`
+      : 'Short sessions prioritize direct move counts and Z₃ transition counts above.';
+  } else {
+    document.getElementById('phenoLabel').textContent = a.phenotype.label;
+    document.getElementById('phenoDesc').textContent = a.phenotype.desc;
+  }
+  const colors = ['#C94A38', '#C48917', '#0F826A'];
+  document.getElementById('phenoBars').innerHTML = t.phenoBarNames.map((name, idx) => {
+    const sc = a.phenotype.scores[idx] || 0;
+    return `<div class="pbar-item"><div class="pb-top"><span>${name}</span><span>${hasScore ? sc + '%' : '—'}</span></div><div class="sbar-track" style="height:6px;"><div class="sbar-fill" style="width:${hasScore ? sc : 0}%;background:${colors[idx]}"></div></div></div>`;
+  }).join('');
+
+  if (lang === 'en') {
+    const list = [];
+    if (a.n_rounds >= 3) {
+      list.push(`Marginal entropy H(X) = ${a.h_marginal?.toFixed(2) ?? '—'} bits vs conditional entropy H(Xₜ | prev) = ${a.h_cond?.toFixed(2) ?? '—'} bits.`);
+      list.push(`Win-stay rate ${Math.round(a.win_stay * 100)}%; loss-shift rate ${Math.round(a.loss_shift * 100)}%.`);
+    } else {
+      list.push('Play at least 3 rounds to surface sequential behavior summaries.');
+    }
+    document.getElementById('insightList').innerHTML = list.map(x => `<li>${x}</li>`).join('');
+  } else {
+    document.getElementById('insightList').innerHTML = a.insights.map(x => `<li>${x}</li>`).join('');
+  }
+}
+
+function renderReplayStrip() {
+  const strip = document.getElementById('replayStrip'), t = T();
+  const hist = appState.recent_history || [];
+  document.getElementById('replayCount').textContent = lang === 'en' ? `${appState.score.rounds} rounds` : `共 ${appState.score.rounds} 局`;
+  if (!hist.length) {
+    strip.innerHTML = `<div style="font-size:12px;color:var(--ink-faint);padding:8px 2px;">${t.replayEmpty}</div>`;
+    return;
+  }
+  const cMap = { 0: 'var(--coral)', 1: 'var(--teal)', 2: 'var(--gold)' };
+  strip.innerHTML = [...hist].reverse().map(r => {
+    const cls = r.outcome === 2 ? 'win' : (r.outcome === 0 ? 'loss' : 'tie');
+    return `<div class="r-chip ${cls}" onclick="inspectRoundByNum(${r.round})">
+      <div class="r-top">#${r.round} · ${Math.round(r.rt_ms)}ms</div>
+      <div class="r-moves"><span style="color:${cMap[r.human_move]}">${t.moveShort[r.human_move]}</span><span style="font-size:10px;opacity:.45;">vs</span><span style="color:${cMap[r.bot_move]}">${t.moveShort[r.bot_move]}</span></div>
+      <div class="r-hit ${r.ai_predicted_correctly ? 'yes' : 'no'}">${r.ai_predicted_correctly ? t.predHit : t.predMiss}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ==================== CANVAS CHARTS ==================== */
+function setupCanvas(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(180, Math.floor(rect.height * dpr));
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  return { ctx, w: rect.width, h: rect.height };
+}
+function drawEmptyHint(ctx, w, h, text) {
+  ctx.fillStyle = '#8A92A0'; ctx.font = '600 12.5px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(text, w / 2, h / 2);
+}
+function drawMainChart() {
+  if (!appState) return;
+  const canvas = document.getElementById('mainChart');
+  const { ctx, w, h } = setupCanvas(canvas);
+  const leg = document.getElementById('chartLegend');
+  ctx.clearRect(0, 0, w, h);
+  if (activeChartTab === 'trajectory') drawTrajectoryChart(ctx, w, h, leg);
+  else if (activeChartTab === 'weights') drawWeightsChart(ctx, w, h, leg);
+  else drawRtChart(ctx, w, h, leg);
+}
+function drawTrajectoryChart(ctx, w, h, leg) {
+  const traj = appState.trajectory || [], isEn = lang === 'en';
+  leg.innerHTML = `
+    <span class="leg-item"><span class="leg-dot" style="background:#C94A38"></span>${isEn ? 'AI Rolling-10 Hit Rate (%)' : 'AI 滚动 10 局命中率 (%)'}</span>
+    <span class="leg-item"><span class="leg-dot" style="background:#2D5DA1"></span>${isEn ? 'AI Cumulative Net Score' : 'AI 累计净胜分'}</span>
+    <span class="leg-item"><span class="leg-dot" style="background:#171B22"></span>${isEn ? '33.3% Nash Baseline' : '33.3% 纳什随机基线'}</span>`;
+  if (traj.length < 2) { drawEmptyHint(ctx, w, h, isEn ? 'Play at least 2 rounds to plot trajectory' : '至少进行 2 局后绘制实时走势曲线'); return; }
+  const padL = 42, padR = 40, padT = 18, padB = 26, pw = w - padL - padR, ph = h - padT - padB, n = traj.length;
+  const xAt = i => padL + (i / (n - 1)) * pw;
+  ctx.strokeStyle = '#EAE5DA'; ctx.lineWidth = 1; ctx.font = '10.5px sans-serif'; ctx.fillStyle = '#8A92A0'; ctx.textAlign = 'right';
+  [0, 0.25, 0.5, 0.75, 1.0].forEach(v => {
+    const y = padT + (1 - v) * ph;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+    ctx.fillText(`${Math.round(v * 100)}%`, padL - 6, y + 3.5);
+  });
+  const yNash = padT + (1 - 1/3) * ph;
+  ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.moveTo(padL, yNash); ctx.lineTo(padL + pw, yNash); ctx.stroke(); ctx.restore();
+  const maxAbsNet = Math.max(4, ...traj.map(d => Math.abs(d.cum_net_bot)));
+  const yNet = v => padT + ph * 0.5 - (v / maxAbsNet) * (ph * 0.44);
+  ctx.strokeStyle = '#2D5DA1'; ctx.lineWidth = 2; ctx.beginPath();
+  traj.forEach((d, i) => { const x = xAt(i), y = yNet(d.cum_net_bot); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.stroke();
+  ctx.strokeStyle = '#C94A38'; ctx.lineWidth = 2.4; ctx.beginPath();
+  traj.forEach((d, i) => { const x = xAt(i), y = padT + (1 - d.rolling10_meta_acc) * ph; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.stroke();
+  ctx.fillStyle = '#8A92A0'; ctx.textAlign = 'center';
+  ctx.fillText(`R${traj[0].round}`, xAt(0), h - 7); ctx.fillText(`R${traj[n - 1].round}`, xAt(n - 1), h - 7);
+}
+function drawWeightsChart(ctx, w, h, leg) {
+  const wh = appState.weight_history || [], experts = appState.meta_experts || [], isEn = lang === 'en';
+  leg.innerHTML = experts.map((e, i) => {
+    const lbl = T().experts[e] || e, curW = appState.meta_weights[i] || 0;
+    return `<span class="leg-item"><span class="leg-dot" style="background:${EXPERT_COLORS[e] || '#64748B'}"></span>${lbl} (${Math.round(curW * 100)}%)</span>`;
+  }).join('');
+  if (wh.length < 2) { drawEmptyHint(ctx, w, h, isEn ? 'Play at least 2 rounds to plot expert weights' : '至少进行 2 局后展示 Fixed-Share 权重演化'); return; }
+  const padL = 38, padR = 14, padT = 14, padB = 26, pw = w - padL - padR, ph = h - padT - padB, n = wh.length;
+  const xAt = i => padL + (i / (n - 1)) * pw;
+  const cum = wh.map(row => { let s = 0; return experts.map(e => { s += (row.weights[e] || 0); return Math.min(1, s); }); });
+  for (let ei = experts.length - 1; ei >= 0; ei--) {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) { const y = padT + (1 - cum[i][ei]) * ph; if (i === 0) ctx.moveTo(xAt(i), y); else ctx.lineTo(xAt(i), y); }
+    for (let i = n - 1; i >= 0; i--) { const prev = ei > 0 ? cum[i][ei - 1] : 0; ctx.lineTo(xAt(i), padT + (1 - prev) * ph); }
+    ctx.closePath(); ctx.fillStyle = EXPERT_COLORS[experts[ei]] || '#94A3B8'; ctx.globalAlpha = 0.82; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = '#8A92A0'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'right';
+  [0, 0.5, 1].forEach(v => ctx.fillText(`${Math.round(v * 100)}%`, padL - 5, padT + (1 - v) * ph + 3));
+}
+function drawRtChart(ctx, w, h, leg) {
+  const traj = appState.trajectory || [], isEn = lang === 'en';
+  leg.innerHTML = `<span class="leg-item"><span class="leg-dot" style="background:#0F826A"></span>${isEn ? 'Round reaction time (ms)' : '单局反应时间 (ms)'}</span>`;
+  if (traj.length < 2) { drawEmptyHint(ctx, w, h, isEn ? 'Play at least 2 rounds to plot reaction time' : '至少进行 2 局后绘制反应时曲线'); return; }
+  const padL = 48, padR = 14, padT = 16, padB = 26, pw = w - padL - padR, ph = h - padT - padB, n = traj.length;
+  const rts = traj.map(d => Math.min(5000, d.rt_ms)), maxRt = Math.max(1200, Math.ceil(Math.max(...rts) / 500) * 500);
+  const xAt = i => padL + (i / (n - 1)) * pw, yAt = v => padT + (1 - v / maxRt) * ph;
+  ctx.strokeStyle = '#EAE5DA'; ctx.fillStyle = '#8A92A0'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'right';
+  [0, 0.5, 1].forEach(f => { const val = Math.round(maxRt * f), y = yAt(val); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke(); ctx.fillText(`${val}ms`, padL - 6, y + 3); });
+  ctx.strokeStyle = '#0F826A'; ctx.lineWidth = 2; ctx.beginPath();
+  rts.forEach((v, i) => { const x = xAt(i), y = yAt(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.stroke();
+}
+
+/* ==================== EVENT WIRING ==================== */
+document.getElementById('langToggle').addEventListener('click', () => {
+  lang = (lang === 'en') ? 'zh' : 'en';
+  renderConfigFields(selectedMode);
+  renderAll();
+});
+
+document.querySelectorAll('#modeTabs .mode-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#modeTabs .mode-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedMode = btn.dataset.mode;
+    renderConfigFields(selectedMode);
+    createNewSession();
+  });
+});
+
+document.querySelectorAll('#chartTabs .sub-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#chartTabs .sub-tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeChartTab = btn.dataset.chart;
+    drawMainChart();
+  });
+});
+
+document.getElementById('camToggle').addEventListener('click', toggleCamera);
+document.getElementById('btnCamInline').addEventListener('click', toggleCamera);
+document.getElementById('btnSwitchVisionEngine').addEventListener('click', () => {
+  if (!camState.open) return;
+  if (camState.engine === 'wasm') {
+    const ok = window.confirm(lang === 'en' ? 'Send frames to local Flask server for Python vision inference?' : '将摄像头帧发往本机 Flask 服务进行 Python 推理，是否同意？');
+    if (!ok) return;
+    camState.engine = 'python';
+  } else { camState.engine = 'wasm'; }
+  startActiveVisionEngine();
+});
+document.getElementById('btnToggleWhy').addEventListener('click', () => { whyPanelOpen = !whyPanelOpen; if (inspectedRoundRec) renderWhyPanel(inspectedRoundRec); });
+document.getElementById('btnToggleClassroomAnalysis').addEventListener('click', () => { classroomExpanded = !classroomExpanded; syncClassroomBodyClass(); if (appState) setTimeout(drawMainChart, 50); });
+document.getElementById('camModeBeat').addEventListener('click', () => {
+  camState.mode = 'beat'; document.getElementById('camModeBeat').classList.add('active'); document.getElementById('camModeHold').classList.remove('active');
+  document.getElementById('camBeatControls').style.display = 'flex'; updateStaticChrome();
+});
+document.getElementById('camModeHold').addEventListener('click', () => {
+  cancelBeatSequence(); camState.mode = 'hold'; document.getElementById('camModeHold').classList.add('active'); document.getElementById('camModeBeat').classList.remove('active');
+  document.getElementById('camBeatControls').style.display = 'none'; updateStaticChrome();
+});
+document.getElementById('btnStartBeat').addEventListener('click', runBeatRound);
+document.getElementById('soundToggle').addEventListener('click', () => {
+  soundEnabled = !soundEnabled; document.getElementById('soundToggle').classList.toggle('on', soundEnabled); updateStaticChrome();
+});
+document.getElementById('peekToggle').addEventListener('click', () => {
+  peekEnabled = !peekEnabled; document.getElementById('peekToggle').classList.toggle('on', peekEnabled);
+  if (appState) { renderPhaseBanner(); renderScoreboardAndCommit(); }
+});
+document.getElementById('btnReset').addEventListener('click', createNewSession);
+document.getElementById('btnApplyStart').addEventListener('click', createNewSession);
+document.getElementById('btnLaunchShowdown').addEventListener('click', triggerShowdown);
+document.getElementById('btnQuickFinetune').addEventListener('click', triggerQuickFinetune);
+['btnRock', 'btnPaper', 'btnScissors'].forEach(id => {
+  document.getElementById(id).addEventListener('click', e => playMove(parseInt(e.currentTarget.dataset.move, 10), 'manual'));
+});
+window.addEventListener('keydown', e => {
+  if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.code === 'Space' && camState.open && camState.mode === 'beat') { e.preventDefault(); runBeatRound(); return; }
+  const k = e.key.toLowerCase();
+  if (k === '1' || k === 'a' || k === 'j') playMove(0, 'manual');
+  else if (k === '2' || k === 's' || k === 'k') playMove(1, 'manual');
+  else if (k === '3' || k === 'd' || k === 'l') playMove(2, 'manual');
+});
+window.addEventListener('resize', () => { if (appState) drawMainChart(); });
+
+// Boot
+document.querySelectorAll('#modeTabs .mode-tab').forEach(b => b.classList.toggle('active', b.dataset.mode === selectedMode));
+updateStaticChrome();
+renderConfigFields(selectedMode);
+createNewSession();
+</script>
+</body>
+</html>

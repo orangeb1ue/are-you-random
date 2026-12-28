@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "source": "Audited S3 hyperparameter configurations from results/reference/s3_tuning_and_ensemble_meta.json",
+  "notes": {
+    "LightGBM_Abs": "Selected from historical 16-trial Dev-CV search (s3_optuna_lgbm_abs.csv); re-running --tuning-mode search runs 20 direct-Val Optuna trials.",
+    "LightGBM_Z3": "Selected from 30-trial direct-Val Optuna search (s3_optuna_lgbm_z3.csv).",
+    "XGBoost_Abs": "Selected from 18-trial direct-Val Optuna search (s3_optuna_xgb_abs.csv).",
+    "XGBoost_Z3": "Selected from 18-trial direct-Val Optuna search (s3_optuna_xgb_z3.csv)."
+  },
+  "best_hyperparams": {
+    "LogisticRegression_Z3": {
+      "C": 0.003
+    },
+    "RandomForest_Z3": {
+      "n_estimators": 300,
+      "max_depth": 16,
+      "min_samples_leaf": 40,
+      "max_features": 0.3
+    },
+    "LightGBM_Abs": {
+      "objective": "multiclass",
+      "num_class": 3,
+      "n_estimators": 800,
+      "subsample_freq": 1,
+      "learning_rate": 0.02334124674361805,
+      "num_leaves": 25,
+      "max_depth": 8,
+      "min_child_samples": 162,
+      "subsample": 0.83953702493005,
+      "colsample_bytree": 0.4279993942015921,
+      "reg_alpha": 0.0667981145113259,
+      "reg_lambda": 0.038090566826835454,
+      "random_state": 42,
+      "n_jobs": 4,
+      "verbose": -1
+    },
+    "LightGBM_Z3": {
+      "objective": "multiclass",
+      "num_class": 3,
+      "n_estimators": 800,
+      "subsample_freq": 1,
+      "learning_rate": 0.018152210131823398,
+      "num_leaves": 57,
+      "max_depth": 6,
+      "min_child_samples": 197,
+      "subsample": 0.7752345668234651,
+      "colsample_bytree": 0.5658185442375432,
+      "reg_alpha": 1.0306867230728955,
+      "reg_lambda": 0.0019381919628766377,
+      "random_state": 43,
+      "n_jobs": 4,
+      "verbose": -1
+    },
+    "XGBoost_Abs": {
+      "objective": "multi:softprob",
+      "num_class": 3,
+      "n_estimators": 800,
+      "learning_rate": 0.021934844093439248,
+      "max_depth": 7,
+      "min_child_weight": 16.546973883902222,
+      "subsample": 0.7195887661328059,
+      "colsample_bytree": 0.4183605120526081,
+      "reg_alpha": 0.07878178683090468,
+      "reg_lambda": 5.601365253642958,
+      "gamma": 2.470869131853665,
+      "eval_metric": "mlogloss",
+      "tree_method": "hist",
+      "random_state": 42,
+      "n_jobs": 4
+    },
+    "XGBoost_Z3": {
+      "objective": "multi:softprob",
+      "num_class": 3,
+      "n_estimators": 800,
+      "eval_metric": "mlogloss",
+      "tree_method": "hist",
+      "random_state": 44,
+      "n_jobs": 4,
+      "learning_rate": 0.022526632608894682,
+      "max_depth": 7,
+      "min_child_weight": 57.69229748713883,
+      "subsample": 0.7884229084291428,
+      "colsample_bytree": 0.5566517046466403,
+      "reg_alpha": 0.07854448790880521,
+      "reg_lambda": 0.05346258086697683,
+      "gamma": 1.4187114358949433
+    }
+  }
+}

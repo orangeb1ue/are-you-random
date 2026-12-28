@@ -1,0 +1,54 @@
+cff-version: 1.2.0
+message: "If you use this codebase or methodology in your research, please cite this repository and the upstream human behavior datasets."
+title: "are-you-random: Machine Learning Analysis of Predictability, Strategic Adaptation, and Cognitive Structure in Human Rock-Paper-Scissors Decisions"
+version: "1.0.0"
+license: MIT
+repository-code: "https://github.com/orangeb1ue/are-you-random"
+authors:
+  - alias: "orangeblue"
+keywords:
+  - rock-paper-scissors
+  - human-decision-making
+  - sequential-prediction
+  - cyclic-symmetry
+  - online-learning
+  - fixed-share
+references:
+  - type: article
+    authors:
+      - family-names: "Brockbank"
+        given-names: "Erik"
+      - family-names: "Vul"
+        given-names: "Edward"
+    title: "Repeated rock, paper, scissors play reveals limits in adaptive sequential behavior"
+    journal: "Cognitive Psychology"
+    volume: 151
+    year: 2024
+  - type: conference-paper
+    authors:
+      - family-names: "Cross"
+        given-names: "Logan"
+      - family-names: "Brockbank"
+        given-names: "Erik"
+      - family-names: "Gerstenberg"
+        given-names: "Tobias"
+      - family-names: "Fan"
+        given-names: "Judith E."
+      - family-names: "Yamins"
+        given-names: "Daniel L. K."
+      - family-names: "Haber"
+        given-names: "Nick"
+    title: "Understanding Human Limits in Pattern Recognition: A Computational Model of Sequential Reasoning in Rock, Paper, Scissors"
+    collection-title: "Proceedings of Cognitive Computational Neuroscience (CCN)"
+    year: 2025
+  - type: article
+    authors:
+      - family-names: "Brockbank"
+        given-names: "Erik"
+      - family-names: "Vul"
+        given-names: "Edward"
+    title: "Formalizing Opponent Modeling with the Rock, Paper, Scissors Game"
+    journal: "Games"
+    volume: 12
+    issue: 3
+    year: 2021

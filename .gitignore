@@ -1,0 +1,25 @@
+# Python & environment
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Raw & processed participant data (reconstructed locally via scripts/download_data.py & reproduce.py)
+data/external/
+data/processed/
+
+# Local model weights & third-party camera runtimes (reconstructed locally)
+models/
+arena/static/vendor/
+
+# Local experimental outputs (keep audited aggregates under results/reference/ only)
+results/*
+!results/reference/
+
+# OS & Office temporary files
+.DS_Store
+Thumbs.db
+~$*
+*.tmp

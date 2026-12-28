@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "description": "Pinned upstream dataset commits and SHA-256 checksums for reproducible acquisition (raw data are NOT redistributed in this repository).",
+  "datasets": {
+    "hm_rps_public": {
+      "name": "Human-vs-Bot Repeated RPS (Brockbank & Vul, 2024; Cross et al., 2025)",
+      "repo_url": "https://github.com/erik-brockbank/hm_rps_public.git",
+      "commit": "77edd3a54741433e550a68bd5c9248086b05e676",
+      "target_dir": "data/external/hm_rps_public",
+      "license_note": "Repository software is MIT (Copyright Cognitive Tools Lab); human trial data from Brockbank & Vul (2024) used with authors' permission. Fetch directly from upstream.",
+      "files": {
+        "data/human_data/rps_human_trial_data.csv": {
+          "size_bytes": 26264923,
+          "sha256": "98d752e32a3b6ad8a78b48b5117b9ffdbecce5ecb6bcb591cbc9652fbecf8a53"
+        },
+        "data/human_data/data_processed/rps_human_trial_data_summary.csv": {
+          "size_bytes": 25186,
+          "sha256": "a647ad13ba2fadad70e3254e12b99e993f1a15d718ef6c8cc377f88a6bc3ac23"
+        },
+        "data/human_data/data_processed/rps_human_slider_data.csv": {
+          "size_bytes": 169797,
+          "sha256": "d4b3fa907e59461872cca5b160e210c7a1c4413f5f6e50f23cff4627e752aa43"
+        },
+        "data/human_data/data_processed/rps_human_free_resp_data.csv": {
+          "size_bytes": 71672,
+          "sha256": "e79c1bdb0654a487d9f04cb1f145b019979c7ed90d7b1a910a47e0f78b8f420b"
+        }
+      }
+    },
+    "rps-dyads": {
+      "name": "Human-vs-Human Repeated RPS Dyads (Brockbank & Vul, 2021)",
+      "repo_url": "https://github.com/erik-brockbank/rps-dyads.git",
+      "commit": "a628d10631cd3d9bdcaf929d7ae97d0e1f60dbc3",
+      "target_dir": "data/external/rps-dyads",
+      "license_note": "No explicit redistribution LICENSE file in upstream repository; fetch directly from upstream for research reproduction.",
+      "files": {
+        "data/rps_v1_data.csv": {
+          "size_bytes": 4266271,
+          "sha256": "1edf0ca28cabac6be32edf19d48c366d87fb333bf1790b9646eb5d8888ae7fae"
+        }
+      }
+    }
+  }
+}
