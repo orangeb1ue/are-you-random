@@ -8,14 +8,7 @@ We analyzed **86,552 valid moves from 289 participants** to examine how individu
 
 The six-model ensemble predicted **73.45%** of moves correctly for 37 held-out players facing bots. A LightGBM model trained only on human–bot games achieved **49.12%** accuracy when applied directly to 53 human pairs. Both evaluations used recorded games.
 
-| Dimension | A. Offline Research Pipeline (`experiments/`) | B. Local Full Python AI Arena (`arena/`) |
-| :--- | :--- | :--- |
-| **Runtime** | Reproducible Python S1–S9 scripts (`src/`, `experiments/`, `scripts/`) | Local Flask server (`arena/server.py`, English & Chinese UI, keys `1/2/3` or optional webcam) |
-| **Models** | 35 benchmark models: Markov, 243/252-d GBDTs, ResMLP, Causal-GRU/LSTM/Transformer, 6-model calibrated ensemble, Fixed-Share | 5 full pretrained models (LightGBM-Z₃, XGBoost-Z₃, ResMLP-Z₃, dual Causal-GRU) + live personal LightGBM fine-tuning + 6-expert Fixed-Share |
-| **Data & Split** | Player-grouped `109 / 37 / 37` (`hm_rps_public`, 54,600 eval rounds) & dyad-grouped 53 pairs (`rps-dyads`, 31,669 rounds); scored `t >= 2` | Combined 289 humans (`82/18` player/dyad-grouped split); 5 interactive modes scored from Round 1 |
-| **Scope** | Next-move prediction on recorded games | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
-
-> **Interpreting accuracy**　Offline accuracy measures how often the model predicts the next move correctly. Live win rates also depend on how the bot responds and how the player adapts.
+> **Interpreting accuracy** — Offline accuracy measures how often the model predicts the next move correctly. Live win rates also depend on how the bot responds and how the player adapts.
 
 ---
 
@@ -39,6 +32,17 @@ All numbers below are synchronized directly from audited aggregate files under [
 | Human-vs-Human Zero-Shot (53 dyads) | Player Online Frequency / Online VMM | 31,669 | 35.99% / 47.30% | 1.1007 / 1.0338 | External dataset `rps-dyads` (106 humans) |
 | Human-vs-Human Zero-Shot (53 dyads) | **LightGBM-Z₃ (Zero-Shot)** | 31,669 | **49.12%** | **1.0068** | Trained only on bot data (`+13.13 pp` over personal frequency) |
 | Human-vs-Human 5-Fold CV (53 dyads) | LightGBM-Z₃ (In-Domain CV) | 31,669 | 49.34% | 1.0078 | Separate dyad-grouped CV protocol (not claimed statistically equivalent) |
+
+---
+
+## Research and Arena protocols
+
+| Dimension | Offline research (`experiments/`) | Local Arena (`arena/`) |
+| :--- | :--- | :--- |
+| **Runtime** | Reproducible Python S1–S9 scripts (`src/`, `experiments/`, `scripts/`) | Local Flask server (`arena/server.py`, English & Chinese UI, keys `1/2/3` or optional webcam) |
+| **Models** | 35 benchmark models: Markov, 243/252-d GBDTs, ResMLP, Causal-GRU/LSTM/Transformer, 6-model calibrated ensemble, Fixed-Share | 5 full pretrained models (LightGBM-Z₃, XGBoost-Z₃, ResMLP-Z₃, dual Causal-GRU) + live personal LightGBM fine-tuning + 6-expert Fixed-Share |
+| **Data & Split** | Player-grouped `109 / 37 / 37` (`hm_rps_public`, 54,600 eval rounds) & dyad-grouped 53 pairs (`rps-dyads`, 31,669 rounds); scored `t >= 2` | Combined 289 humans (`82/18` player/dyad-grouped split); 5 interactive modes scored from Round 1 |
+| **Scope** | Next-move prediction on recorded games | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
 
 ---
 
@@ -94,6 +98,8 @@ python -m pytest -q
 ## Running the Local Full Python Arena
 
 ![are-you-random Local Full Python AI Arena (English UI)](figures/arena_preview_en.png)
+
+The Arena scores a win as +1, a tie as 0 and a loss as −1. If the predicted probabilities for Rock, Paper and Scissors are 24%, 37% and 39%, playing Scissors yields an expected net score of +0.13 compared with +0.02 for Rock.
 
 Pretrained arena weights (`models/arena/`) are excluded from Git and trained cleanly from the pinned public datasets:
 
