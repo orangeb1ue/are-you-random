@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this codebase or methodology in your research, please cite this repository and the upstream human behavior datasets."
 title: "are-you-random: Machine Learning Analysis of Predictability, Strategic Adaptation, and Cognitive Structure in Human Rock-Paper-Scissors Decisions"
-version: "1.0.1"
+version: "1.1.0"
 license: MIT
 repository-code: "https://github.com/orangeb1ue/are-you-random"
 authors:
