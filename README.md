@@ -1,6 +1,6 @@
 # Are You Really Random? Predicting Human Decisions in Rock-Paper-Scissors
 
-[简体中文](README.zh-CN.md) · [35-Model & Tuning Map](docs/MODELS.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
+[简体中文](README.zh-CN.md) · [Pipeline & Innovations](docs/PIPELINE.md) · [35-Model & Tuning Map](docs/MODELS.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
 
 ## Study overview
 
@@ -153,7 +153,9 @@ Peeking marks the current round as revealed even if you turn Peek off or switch 
 .
 ├── README.md                     # English entry point
 ├── README.zh-CN.md               # Chinese entry point
-├── docs/MODELS.md                # Complete 35-model directory & hyperparameter tuning map
+├── docs/
+│   ├── PIPELINE.md               # End-to-end 7-step flow, YAML parameter console & Step 4–6 innovations
+│   └── MODELS.md                 # Complete 35-model directory & hyperparameter tuning map
 ├── LICENSE                       # MIT License (Copyright (c) 2026 orangeblue)
 ├── CITATION.cff                  # Citation metadata
 ├── THIRD_PARTY_NOTICES.md        # Upstream data & third-party runtime attributions

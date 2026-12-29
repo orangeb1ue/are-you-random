@@ -1,3 +1,13 @@
+# =============================================================================
+# Are-You-Really-Random — Unified Live Experiment Parameter Console
+# =============================================================================
+# Editing any parameter below takes effect directly on the next run:
+#   - data / splits / features   -> experiments/step1_prepare_data.py
+#   - training / tuning          -> src/tuning.py, experiments/step3_tune_and_train.py, scripts/train_model.py
+#   - neural_models              -> src/model_registry.py, experiments/step3_tune_and_train.py, scripts/train_model.py
+#   - analysis / evaluation      -> experiments/step4_ablations_and_stats.py, step5_online_meta_and_xai.py, step6_generalization_deepening.py
+# =============================================================================
+
 project:
   name: "are-you-random"
   author: "orangeblue"
@@ -35,14 +45,14 @@ evaluation:
   calibration_bins: 10
 
 training:
-  # Effective parameters synchronized with experiments/step3_tune_and_train.py & step6_generalization_deepening.py
+  # Core training budgets synchronized with experiments/step3_tune_and_train.py & step6_generalization_deepening.py
   n_jobs: 4
   optuna_trials_lgbm_z3: 30
   optuna_trials_lgbm_abs: 20     # Note: historical reference s3_optuna_lgbm_abs.csv had 16 Dev-CV trials
   optuna_trials_xgb_z3: 18
   optuna_trials_xgb_abs: 18
-  lr_c_grid_size: 9              # 9-point log grid in src/traditional_ml.py
-  rf_grid_size: 12               # 12-point grid in src/traditional_ml.py
+  early_stopping_rounds_search: 35
+  early_stopping_rounds_final: 40
   mlp_epochs: 35
   mlp_patience: 6
   mlp_batch_size: 256
@@ -52,3 +62,68 @@ training:
   seq_len: 300                   # Full 300-round causal trajectories
   loso_gru_epochs: 45
   loso_gru_patience: 8
+
+tuning:
+  # Live hyperparameter search spaces consumed dynamically by src/tuning.py
+  lr_c_grid: [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0]
+  rf_grid:
+    n_estimators_search: 150
+    n_estimators_final: 300
+    max_depth: [8, 12, 16]
+    min_samples_leaf: [15, 40]
+    max_features: ["sqrt", 0.3]
+  lgbm_search_space:
+    learning_rate: [0.015, 0.12]
+    num_leaves: [7, 63]
+    max_depth: [3, 9]
+    min_child_samples: [20, 200]
+    subsample: [0.6, 1.0]
+    colsample_bytree: [0.4, 1.0]
+    reg_alpha: [0.001, 20.0]
+    reg_lambda: [0.001, 20.0]
+  xgb_search_space:
+    learning_rate: [0.015, 0.12]
+    max_depth: [3, 8]
+    min_child_weight: [5.0, 100.0]
+    subsample: [0.6, 1.0]
+    colsample_bytree: [0.4, 1.0]
+    reg_alpha: [0.001, 20.0]
+    reg_lambda: [0.01, 30.0]
+    gamma: [0.0, 3.0]
+  fixed_share:
+    eta_grid: [0.10, 0.20, 0.35, 0.50, 0.75]
+    alpha_grid: [0.005, 0.02, 0.05]
+    init_weights: [0.35, 0.35, 0.15, 0.10, 0.05]
+
+neural_models:
+  # Live PyTorch architecture & optimizer hyperparameters consumed by src/model_registry.py & step3
+  resmlp:
+    hidden_dim: 128
+    n_blocks: 2
+    dropout: 0.35
+    lr: 0.001
+    weight_decay: 0.02
+  causal_rnn:
+    hidden_dim: 96
+    num_layers: 2
+    dropout: 0.25
+    lr: 0.002
+    weight_decay: 0.01
+  causal_transformer:
+    d_model: 64
+    nhead: 4
+    num_layers: 2
+    dim_feedforward: 128
+    dropout: 0.20
+    lr: 0.002
+    weight_decay: 0.01
+
+analysis:
+  # Research analysis parameters consumed by Step 5 (Clustering / Aha! / TreeSHAP) & Step 6
+  clustering_k: 3
+  aha_min_pre: 15
+  aha_min_post: 30
+  aha_min_win_jump: 0.25
+  shap_sample_size: 3000
+  retrain_control_reps: 5
+  test_shuffle_reps: 10

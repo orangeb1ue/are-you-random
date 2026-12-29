@@ -1,6 +1,6 @@
 # 你真的随机吗？石头剪刀布中的人类决策可预测性
 
-[English](README.md) · [35 模型与调优导航](docs/MODELS.md) · [研究报告](research/REPORT_zh.md) · [核心结果](#核心研究结果按协议严格分列) · [单模型运行](#单独查看与运行任意模型35-模型注册表) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
+[English](README.md) · [流水线与核心创新](docs/PIPELINE.md) · [35 模型与调优导航](docs/MODELS.md) · [研究报告](research/REPORT_zh.md) · [核心结果](#核心研究结果按协议严格分列) · [单模型运行](#单独查看与运行任意模型35-模型注册表) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
 
 ## 研究概览
 
@@ -154,7 +154,9 @@ python arena/server.py --host 127.0.0.1 --port 8765
 .
 ├── README.md                     # 英文项目首页
 ├── README.zh-CN.md               # 中文项目首页
-├── docs/MODELS.md                # 35 模型完整地图与超参调优代码导航
+├── docs/
+│   ├── PIPELINE.md               # 7 步全链路、YAML 参数控制台与 Step 4–6 核心科研创新详解
+│   └── MODELS.md                 # 35 模型完整地图与超参调优代码导航
 ├── LICENSE                       # MIT License (Copyright (c) 2026 orangeblue)
 ├── CITATION.cff                  # 引用元数据
 ├── THIRD_PARTY_NOTICES.md        # 上游数据与第三方组件归属说明

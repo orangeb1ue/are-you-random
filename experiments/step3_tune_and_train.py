@@ -61,13 +61,14 @@ from src.deep_models import (
 from src.features import z3_probs_to_absolute_probs
 from src.model_registry import (
     ENSEMBLE_MEMBER_NAMES,
-    NEURAL_MODEL_SPECS,
     TUNED_TABULAR_SPECS,
     NeuralModelSpec,
     TunedTabularSpec,
+    resolve_neural_model_specs,
 )
 from src.traditional_ml import fit_and_predict_tabular
 from src.tuning import (
+    LR_C_GRID,
     extract_best_params_from_history,
     load_fixed_hyperparams,
     tune_lightgbm_optuna,
@@ -83,7 +84,7 @@ def _resolve_tabular_hyperparams(
     tuning_mode: str,
     allow_cache: bool,
     fixed_hp_all: dict[str, dict[str, Any]],
-    tr_cfg: dict[str, Any],
+    cfg: dict[str, Any],
     res_dir: Path,
     seed: int,
     n_jobs: int,
@@ -91,6 +92,8 @@ def _resolve_tabular_hyperparams(
     """Resolve best hyperparameters for one tuned tabular model (fixed / cached / fresh search)."""
     hist_csv = res_dir / spec.history_csv
     model_seed = seed + spec.seed_offset
+    tr_cfg = cfg["training"]
+    tune_cfg = cfg.get("tuning", {})
 
     if tuning_mode == "fixed":
         params = dict(fixed_hp_all[spec.hyperparam_key])
@@ -103,8 +106,9 @@ def _resolve_tabular_hyperparams(
         print(f"-> [CACHE] Reusing existing results/{spec.history_csv}...")
         return extract_best_params_from_history(spec.hyperparam_key, hist_csv, seed=model_seed, n_jobs=n_jobs)
 
-    # Fresh hyperparameter search (zero test leakage)
+    # Fresh hyperparameter search reading live grids & search spaces from configs/experiment_config.yaml
     n_trials = int(tr_cfg.get(spec.trial_config_key or "", spec.default_trials))
+    es_search = int(tr_cfg.get("early_stopping_rounds_search", 35))
     if spec.estimator_type in ("lr", "rf"):
         dev_z3_m = data.eval_mask & data.abs_df["split"].isin(["train", "val"]) & (data.z3_df["target_z3"] >= 0)
         X_dev = data.z3_df.loc[dev_z3_m, data.z3_feat_cols].values.astype(np.float32)
@@ -113,14 +117,17 @@ def _resolve_tabular_hyperparams(
         ref_dev = data.z3_df.loc[dev_z3_m, "ref_move"].values.astype(int)
         y_abs_dev = data.z3_df.loc[dev_z3_m, "human_move"].values.astype(int)
         if spec.estimator_type == "lr":
-            print(f"-> Tuning {spec.display_name} (9-pt C grid, 3-fold Dev CV)...")
+            c_grid = tune_cfg.get("lr_c_grid", LR_C_GRID)
+            print(f"-> Tuning {spec.display_name} ({len(c_grid)}-pt C grid, 3-fold Dev CV)...")
             best, hist = tune_logistic_regression(
-                X_dev, y_dev, folds_dev, is_z3=True, ref_dev=ref_dev, y_abs_dev=y_abs_dev, seed=seed
+                X_dev, y_dev, folds_dev, is_z3=True, ref_dev=ref_dev, y_abs_dev=y_abs_dev, seed=seed, c_grid=c_grid
             )
         else:
-            print(f"-> Tuning {spec.display_name} (12-pt grid, 3-fold Dev CV)...")
+            rf_grid = tune_cfg.get("rf_grid")
+            print(f"-> Tuning {spec.display_name} (structured RF grid, 3-fold Dev CV)...")
             best, hist = tune_random_forest(
-                X_dev, y_dev, folds_dev, is_z3=True, ref_dev=ref_dev, y_abs_dev=y_abs_dev, seed=seed, n_jobs=n_jobs
+                X_dev, y_dev, folds_dev, is_z3=True, ref_dev=ref_dev, y_abs_dev=y_abs_dev,
+                seed=seed, n_jobs=n_jobs, rf_grid=rf_grid,
             )
         hist.to_csv(hist_csv, index=False)
         return best
@@ -130,12 +137,14 @@ def _resolve_tabular_hyperparams(
     X_va = data.X_va_z3 if spec.is_z3 else data.X_va
     ref_va = data.ref_va if spec.is_z3 else None
     tuner = tune_lightgbm_optuna if spec.estimator_type == "lgbm" else tune_xgboost_optuna
+    search_space = tune_cfg.get("lgbm_search_space" if spec.estimator_type == "lgbm" else "xgb_search_space")
     print(f"-> Tuning {spec.display_name} via Optuna ({n_trials} trials)...")
     best, hist = tuner(
         X_tr, y_tr,
         eval_protocol="val",
         X_va_fit=X_va_fit, y_va_fit=y_va_fit, X_va_eval=X_va, y_va_abs=data.y_va,
         ref_va=ref_va, is_z3=spec.is_z3, n_trials=n_trials, seed=model_seed, n_jobs=n_jobs,
+        search_space=search_space, early_stopping_rounds=es_search,
     )
     hist.to_csv(hist_csv, index=False)
     return best
@@ -178,9 +187,11 @@ def run_tuned_ml_part(
     ml_te_probs: dict[str, np.ndarray] = {}
     best_hp: dict[str, Any] = {}
 
+    es_final = int(tr_cfg.get("early_stopping_rounds_final", 40))
+
     for spec in TUNED_TABULAR_SPECS:
         params = _resolve_tabular_hyperparams(
-            spec, data, tuning_mode, allow_cache, fixed_hp_all, tr_cfg, res_dir, seed, n_jobs
+            spec, data, tuning_mode, allow_cache, fixed_hp_all, cfg, res_dir, seed, n_jobs
         )
         best_hp[spec.hyperparam_key] = params
         mdl = _build_tabular_estimator(spec, params, seed=seed, n_jobs=n_jobs)
@@ -189,11 +200,12 @@ def run_tuned_ml_part(
         X_va_fit, y_va_fit = (data.X_va_z3_fit, data.y_va_z3_fit) if spec.is_z3 else (data.X_va, data.y_va)
         X_va, X_te = (data.X_va_z3, data.X_te_z3) if spec.is_z3 else (data.X_va, data.X_te)
 
+        es_rounds = es_final if spec.early_stopping_rounds else None
         p_va, fit_s, _ = fit_and_predict_tabular(
             mdl, X_tr, y_tr, X_va,
-            X_val=X_va_fit if spec.early_stopping_rounds else None,
-            y_val=y_va_fit if spec.early_stopping_rounds else None,
-            early_stopping_rounds=spec.early_stopping_rounds,
+            X_val=X_va_fit if es_rounds else None,
+            y_val=y_va_fit if es_rounds else None,
+            early_stopping_rounds=es_rounds,
         )
         t1 = time.perf_counter()
         p_te = mdl.predict_proba(X_te)
@@ -307,7 +319,7 @@ def run_dl_and_ensemble_part(
     dl_te_probs: dict[str, np.ndarray] = {}
     dl_histories: dict[str, Any] = {}
 
-    for spec in NEURAL_MODEL_SPECS:
+    for spec in resolve_neural_model_specs(cfg):
         p_va, p_te, hist, fit_s, inf_s = _train_one_neural_model(
             spec, data, seq_bundles, tr_cfg, seed=seed, models_dir=models_dir
         )

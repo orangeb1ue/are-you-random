@@ -65,15 +65,16 @@ from src.features import (
 )
 from src.model_registry import (
     MODEL_REGISTRY,
-    NEURAL_MODEL_SPECS,
     TUNED_TABULAR_SPECS,
     format_model_table_plain,
     get_model_spec,
     list_models,
+    resolve_neural_model_specs,
 )
 from src.splits import create_primary_splits
 from src.traditional_ml import fit_and_predict_tabular, make_default_traditional_models
 from src.tuning import (
+    LR_C_GRID,
     load_fixed_hyperparams,
     tune_lightgbm_optuna,
     tune_logistic_regression,
@@ -197,8 +198,9 @@ def _lookup_reference_metrics(display_name: str) -> dict[str, Any] | None:
 
 def print_model_info(identifier: str) -> int:
     spec = get_model_spec(identifier)
+    cfg = load_config(ROOT)
     fixed_hp = load_fixed_hyperparams(ROOT / "configs" / "fixed_hyperparams.json")
-    neural_map = {s.model_id: s for s in NEURAL_MODEL_SPECS}
+    neural_map = {s.model_id: s for s in resolve_neural_model_specs(cfg)}
     ref_metrics = _lookup_reference_metrics(spec.display_name)
 
     info: dict[str, Any] = {
@@ -331,6 +333,9 @@ def run_single_model(
     if spec.model_id in tuned_map:
         ts = tuned_map[spec.model_id]
         fixed_hp = load_fixed_hyperparams(ROOT / "configs" / "fixed_hyperparams.json")
+        tune_cfg = cfg.get("tuning", {})
+        es_search = int(cfg["training"].get("early_stopping_rounds_search", 35))
+        es_final = int(cfg["training"].get("early_stopping_rounds_final", 40))
         n_trials = trials_override or int(cfg["training"].get(ts.trial_config_key or "", ts.default_trials))
         X_tr, y_tr = (data.X_tr_z3, data.y_tr_z3) if ts.is_z3 else (data.X_tr, data.y_tr)
         X_va_fit, y_va_fit = (data.X_va_z3_fit, data.y_va_z3_fit) if ts.is_z3 else (data.X_va, data.y_va)
@@ -354,6 +359,7 @@ def run_single_model(
                     ref_dev=data.z3_df.loc[dev_m, "ref_move"].values.astype(int),
                     y_abs_dev=data.z3_df.loc[dev_m, "human_move"].values.astype(int),
                     seed=seed,
+                    c_grid=tune_cfg.get("lr_c_grid", LR_C_GRID),
                 )
             elif ts.estimator_type == "rf":
                 dev_m = data.eval_mask & data.abs_df["split"].isin(["train", "val"]) & (data.z3_df["target_z3"] >= 0)
@@ -366,18 +372,21 @@ def run_single_model(
                     y_abs_dev=data.z3_df.loc[dev_m, "human_move"].values.astype(int),
                     seed=seed,
                     n_jobs=n_jobs,
+                    rf_grid=tune_cfg.get("rf_grid"),
                 )
             elif ts.estimator_type == "lgbm":
                 params, _ = tune_lightgbm_optuna(
                     X_tr, y_tr, eval_protocol="val",
                     X_va_fit=X_va_fit, y_va_fit=y_va_fit, X_va_eval=X_va, y_va_abs=data.y_va,
                     ref_va=ref_va, is_z3=ts.is_z3, n_trials=n_trials, seed=seed + ts.seed_offset, n_jobs=n_jobs,
+                    search_space=tune_cfg.get("lgbm_search_space"), early_stopping_rounds=es_search,
                 )
             else:
                 params, _ = tune_xgboost_optuna(
                     X_tr, y_tr, eval_protocol="val",
                     X_va_fit=X_va_fit, y_va_fit=y_va_fit, X_va_eval=X_va, y_va_abs=data.y_va,
                     ref_va=ref_va, is_z3=ts.is_z3, n_trials=n_trials, seed=seed + ts.seed_offset, n_jobs=n_jobs,
+                    search_space=tune_cfg.get("xgb_search_space"), early_stopping_rounds=es_search,
                 )
             print(f"  Best search params: {params}")
 
@@ -391,11 +400,12 @@ def run_single_model(
         else:
             mdl = xgb.XGBClassifier(**params)
 
+        es_use = es_final if ts.early_stopping_rounds else None
         p_va, fit_s, _ = fit_and_predict_tabular(
             mdl, X_tr, y_tr, X_va,
-            X_val=X_va_fit if ts.early_stopping_rounds else None,
-            y_val=y_va_fit if ts.early_stopping_rounds else None,
-            early_stopping_rounds=ts.early_stopping_rounds,
+            X_val=X_va_fit if es_use else None,
+            y_val=y_va_fit if es_use else None,
+            early_stopping_rounds=es_use,
         )
         t1 = time.perf_counter()
         p_te = mdl.predict_proba(X_te)
@@ -410,7 +420,7 @@ def run_single_model(
         )
 
     # 4. PyTorch Deep Tabular & Sequence Models (7 models)
-    neural_map = {s.model_id: s for s in NEURAL_MODEL_SPECS}
+    neural_map = {s.model_id: s for s in resolve_neural_model_specs(cfg)}
     if spec.model_id in neural_map:
         from src.deep_models import (
             CausalRNNModel,

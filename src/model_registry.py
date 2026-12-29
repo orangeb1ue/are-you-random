@@ -712,6 +712,42 @@ def list_models(
     return out
 
 
+def resolve_neural_model_specs(cfg: dict[str, Any] | None = None) -> tuple[NeuralModelSpec, ...]:
+    """Return NEURAL_MODEL_SPECS with live overrides from configs/experiment_config.yaml['neural_models']."""
+    if not cfg or "neural_models" not in cfg:
+        return NEURAL_MODEL_SPECS
+    nm_cfg = cfg["neural_models"]
+    resolved: list[NeuralModelSpec] = []
+    for spec in NEURAL_MODEL_SPECS:
+        section_key = (
+            "resmlp"
+            if spec.arch_type == "resmlp"
+            else ("causal_transformer" if spec.arch_type == "transformer" else "causal_rnn")
+        )
+        ov = nm_cfg.get(section_key, {})
+        arch_kwargs = dict(spec.arch_kwargs)
+        for k in list(arch_kwargs.keys()):
+            if k in ov:
+                arch_kwargs[k] = type(arch_kwargs[k])(ov[k])
+        resolved.append(
+            NeuralModelSpec(
+                model_id=spec.model_id,
+                display_name=spec.display_name,
+                family=spec.family,
+                frame=spec.frame,
+                is_z3=spec.is_z3,
+                arch_type=spec.arch_type,
+                history_key=spec.history_key,
+                checkpoint_file=spec.checkpoint_file,
+                seed_offset=spec.seed_offset,
+                arch_kwargs=arch_kwargs,
+                lr=float(ov.get("lr", spec.lr)),
+                weight_decay=float(ov.get("weight_decay", spec.weight_decay)),
+            )
+        )
+    return tuple(resolved)
+
+
 def format_model_table_plain(models: list[ModelSpec] | None = None) -> str:
     """Format a compact plain-text table for terminal display."""
     rows = models if models is not None else list(MODEL_REGISTRY)

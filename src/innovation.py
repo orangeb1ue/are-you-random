@@ -324,6 +324,7 @@ def cluster_player_phenotypes(
     oof_player_df: pd.DataFrame,
     player_meta: pd.DataFrame,
     seed: int = 42,
+    n_clusters: int = 3,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict]:
     """Unsupervised GMM & K-Means clustering on behavioral signatures + post-hoc survey validation."""
     df = eda_df.merge(
@@ -352,7 +353,7 @@ def cluster_player_phenotypes(
     X_s = StandardScaler().fit_transform(X)
 
     model_sel = []
-    best_k = 3
+    best_k = n_clusters
     best_sil = -1.0
     for k in [2, 3, 4, 5]:
         km = KMeans(n_clusters=k, n_init=30, random_state=seed)
@@ -365,8 +366,8 @@ def cluster_player_phenotypes(
             best_sil = sil
             best_k = k
 
-    # Fit final K-Means with k=3 (cleanest behavioral interpretability; also record k=2..5 scores)
-    final_k = 3
+    # Fit final K-Means with configured n_clusters (default k=3; also record k=2..5 scores)
+    final_k = int(n_clusters)
     km_final = KMeans(n_clusters=final_k, n_init=50, random_state=seed)
     raw_lbl = km_final.fit_predict(X_s)
 

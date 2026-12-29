@@ -195,15 +195,26 @@ def tune_random_forest(
     y_abs_dev: np.ndarray | None = None,
     seed: int = 42,
     n_jobs: int = 4,
+    rf_grid: Mapping[str, Any] | None = None,
 ) -> Tuple[Dict[str, Any], pd.DataFrame]:
-    """12-point structured grid search over depth, leaf size, and max_features for Random Forest."""
+    """Structured grid search over depth, leaf size, and max_features for Random Forest."""
+    spec = dict(RF_GRID_SPEC)
+    n_est_search = 150
+    n_est_final = 300
+    if rf_grid:
+        for k in ("max_depth", "min_samples_leaf", "max_features"):
+            if k in rf_grid:
+                spec[k] = tuple(rf_grid[k])
+        n_est_search = int(rf_grid.get("n_estimators_search", n_est_search))
+        n_est_final = int(rf_grid.get("n_estimators_final", n_est_final))
+
     records = []
     folds3 = _collapse_to_3_folds(cv_folds)
     grid = [
-        {"n_estimators": 150, "max_depth": d, "min_samples_leaf": msl, "max_features": mf}
-        for d in RF_GRID_SPEC["max_depth"]
-        for msl in RF_GRID_SPEC["min_samples_leaf"]
-        for mf in RF_GRID_SPEC["max_features"]
+        {"n_estimators": n_est_search, "max_depth": d, "min_samples_leaf": msl, "max_features": mf}
+        for d in spec["max_depth"]
+        for msl in spec["min_samples_leaf"]
+        for mf in spec["max_features"]
     ]
     best_params = grid[0]
     best_ll = 1e9
@@ -221,43 +232,78 @@ def tune_random_forest(
         if ll < best_ll:
             best_ll = ll
             best_params = params
-    final_best = {**best_params, "n_estimators": 300, "cv_log_loss": best_ll}
+    final_best = {**best_params, "n_estimators": n_est_final, "cv_log_loss": best_ll}
     return final_best, pd.DataFrame(records)
 
 
-def _suggest_lgbm_params(trial, n_estimators: int, seed: int, n_jobs: int) -> dict[str, Any]:
+def _bound(space: Mapping[str, Any], key: str, default: tuple[Any, ...]) -> tuple[Any, Any]:
+    val = space.get(key, default[:2])
+    return val[0], val[1]
+
+
+def _suggest_lgbm_params(
+    trial,
+    n_estimators: int,
+    seed: int,
+    n_jobs: int,
+    search_space: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    sp = search_space or LGBM_SEARCH_SPACE
+    lr_lo, lr_hi = _bound(sp, "learning_rate", LGBM_SEARCH_SPACE["learning_rate"])
+    nl_lo, nl_hi = _bound(sp, "num_leaves", LGBM_SEARCH_SPACE["num_leaves"])
+    md_lo, md_hi = _bound(sp, "max_depth", LGBM_SEARCH_SPACE["max_depth"])
+    mc_lo, mc_hi = _bound(sp, "min_child_samples", LGBM_SEARCH_SPACE["min_child_samples"])
+    ss_lo, ss_hi = _bound(sp, "subsample", LGBM_SEARCH_SPACE["subsample"])
+    cs_lo, cs_hi = _bound(sp, "colsample_bytree", LGBM_SEARCH_SPACE["colsample_bytree"])
+    ra_lo, ra_hi = _bound(sp, "reg_alpha", LGBM_SEARCH_SPACE["reg_alpha"])
+    rl_lo, rl_hi = _bound(sp, "reg_lambda", LGBM_SEARCH_SPACE["reg_lambda"])
     return {
         "objective": "multiclass",
         "num_class": 3,
         "n_estimators": n_estimators,
-        "learning_rate": trial.suggest_float("learning_rate", 0.015, 0.12, log=True),
-        "num_leaves": trial.suggest_int("num_leaves", 7, 63),
-        "max_depth": trial.suggest_int("max_depth", 3, 9),
-        "min_child_samples": trial.suggest_int("min_child_samples", 20, 200),
-        "subsample": trial.suggest_float("subsample", 0.6, 1.0),
+        "learning_rate": trial.suggest_float("learning_rate", float(lr_lo), float(lr_hi), log=True),
+        "num_leaves": trial.suggest_int("num_leaves", int(nl_lo), int(nl_hi)),
+        "max_depth": trial.suggest_int("max_depth", int(md_lo), int(md_hi)),
+        "min_child_samples": trial.suggest_int("min_child_samples", int(mc_lo), int(mc_hi)),
+        "subsample": trial.suggest_float("subsample", float(ss_lo), float(ss_hi)),
         "subsample_freq": 1,
-        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.4, 1.0),
-        "reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 20.0, log=True),
-        "reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 20.0, log=True),
+        "colsample_bytree": trial.suggest_float("colsample_bytree", float(cs_lo), float(cs_hi)),
+        "reg_alpha": trial.suggest_float("reg_alpha", float(ra_lo), float(ra_hi), log=True),
+        "reg_lambda": trial.suggest_float("reg_lambda", float(rl_lo), float(rl_hi), log=True),
         "random_state": seed,
         "n_jobs": n_jobs,
         "verbose": -1,
     }
 
 
-def _suggest_xgb_params(trial, n_estimators: int, seed: int, n_jobs: int) -> dict[str, Any]:
+def _suggest_xgb_params(
+    trial,
+    n_estimators: int,
+    seed: int,
+    n_jobs: int,
+    search_space: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    sp = search_space or XGB_SEARCH_SPACE
+    lr_lo, lr_hi = _bound(sp, "learning_rate", XGB_SEARCH_SPACE["learning_rate"])
+    md_lo, md_hi = _bound(sp, "max_depth", XGB_SEARCH_SPACE["max_depth"])
+    mw_lo, mw_hi = _bound(sp, "min_child_weight", XGB_SEARCH_SPACE["min_child_weight"])
+    ss_lo, ss_hi = _bound(sp, "subsample", XGB_SEARCH_SPACE["subsample"])
+    cs_lo, cs_hi = _bound(sp, "colsample_bytree", XGB_SEARCH_SPACE["colsample_bytree"])
+    ra_lo, ra_hi = _bound(sp, "reg_alpha", XGB_SEARCH_SPACE["reg_alpha"])
+    rl_lo, rl_hi = _bound(sp, "reg_lambda", XGB_SEARCH_SPACE["reg_lambda"])
+    gm_lo, gm_hi = _bound(sp, "gamma", XGB_SEARCH_SPACE["gamma"])
     return {
         "objective": "multi:softprob",
         "num_class": 3,
         "n_estimators": n_estimators,
-        "learning_rate": trial.suggest_float("learning_rate", 0.015, 0.12, log=True),
-        "max_depth": trial.suggest_int("max_depth", 3, 8),
-        "min_child_weight": trial.suggest_float("min_child_weight", 5.0, 100.0, log=True),
-        "subsample": trial.suggest_float("subsample", 0.6, 1.0),
-        "colsample_bytree": trial.suggest_float("colsample_bytree", 0.4, 1.0),
-        "reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 20.0, log=True),
-        "reg_lambda": trial.suggest_float("reg_lambda", 1e-2, 30.0, log=True),
-        "gamma": trial.suggest_float("gamma", 0.0, 3.0),
+        "learning_rate": trial.suggest_float("learning_rate", float(lr_lo), float(lr_hi), log=True),
+        "max_depth": trial.suggest_int("max_depth", int(md_lo), int(md_hi)),
+        "min_child_weight": trial.suggest_float("min_child_weight", float(mw_lo), float(mw_hi), log=True),
+        "subsample": trial.suggest_float("subsample", float(ss_lo), float(ss_hi)),
+        "colsample_bytree": trial.suggest_float("colsample_bytree", float(cs_lo), float(cs_hi)),
+        "reg_alpha": trial.suggest_float("reg_alpha", float(ra_lo), float(ra_hi), log=True),
+        "reg_lambda": trial.suggest_float("reg_lambda", float(rl_lo), float(rl_hi), log=True),
+        "gamma": trial.suggest_float("gamma", float(gm_lo), float(gm_hi)),
         "eval_metric": "mlogloss",
         "tree_method": "hist",
         "random_state": seed,
@@ -282,6 +328,8 @@ def tune_lightgbm_optuna(
     n_trials: int = 20,
     seed: int = 42,
     n_jobs: int = 4,
+    search_space: Mapping[str, Any] | None = None,
+    early_stopping_rounds: int = 35,
 ) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """Tune LightGBM via Optuna TPE minimizing held-out player log loss.
 
@@ -298,11 +346,11 @@ def tune_lightgbm_optuna(
 
     def objective(trial) -> float:
         n_est = 600 if eval_protocol == "val" else 500
-        params = _suggest_lgbm_params(trial, n_estimators=n_est, seed=seed, n_jobs=n_jobs)
+        params = _suggest_lgbm_params(trial, n_estimators=n_est, seed=seed, n_jobs=n_jobs, search_space=search_space)
         if eval_protocol == "val":
             mdl = lgb.LGBMClassifier(**params)
             p_va, _, _ = fit_and_predict_tabular(
-                mdl, X_tr, y_tr, X_va_eval, X_va_fit, y_va_fit, early_stopping_rounds=35
+                mdl, X_tr, y_tr, X_va_eval, X_va_fit, y_va_fit, early_stopping_rounds=early_stopping_rounds
             )
             if is_z3:
                 p_va = z3_probs_to_absolute_probs(p_va, ref_va)
@@ -318,7 +366,7 @@ def tune_lightgbm_optuna(
                 is_z3=is_z3,
                 ref_dev=ref_dev,
                 y_abs_dev=y_abs_dev,
-                early_stopping_rounds=30,
+                early_stopping_rounds=min(30, early_stopping_rounds),
             )
         else:
             raise ValueError(f"Unknown eval_protocol: {eval_protocol}")
@@ -357,6 +405,8 @@ def tune_xgboost_optuna(
     n_trials: int = 18,
     seed: int = 42,
     n_jobs: int = 4,
+    search_space: Mapping[str, Any] | None = None,
+    early_stopping_rounds: int = 35,
 ) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """Tune XGBoost via Optuna TPE minimizing held-out player log loss.
 
@@ -370,11 +420,11 @@ def tune_xgboost_optuna(
 
     def objective(trial) -> float:
         n_est = 600 if eval_protocol == "val" else 500
-        params = _suggest_xgb_params(trial, n_estimators=n_est, seed=seed, n_jobs=n_jobs)
+        params = _suggest_xgb_params(trial, n_estimators=n_est, seed=seed, n_jobs=n_jobs, search_space=search_space)
         if eval_protocol == "val":
             mdl = xgb.XGBClassifier(**params)
             p_va, _, _ = fit_and_predict_tabular(
-                mdl, X_tr, y_tr, X_va_eval, X_va_fit, y_va_fit, early_stopping_rounds=35
+                mdl, X_tr, y_tr, X_va_eval, X_va_fit, y_va_fit, early_stopping_rounds=early_stopping_rounds
             )
             if is_z3:
                 p_va = z3_probs_to_absolute_probs(p_va, ref_va)
@@ -390,7 +440,7 @@ def tune_xgboost_optuna(
                 is_z3=is_z3,
                 ref_dev=ref_dev,
                 y_abs_dev=y_abs_dev,
-                early_stopping_rounds=30,
+                early_stopping_rounds=min(30, early_stopping_rounds),
             )
         else:
             raise ValueError(f"Unknown eval_protocol: {eval_protocol}")

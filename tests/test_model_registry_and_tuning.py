@@ -145,3 +145,138 @@ def test_single_model_cli_synthetic_runs(capsys):
 
     row_gru = train_model.run_single_model("causal_gru_z3", epochs_override=2, synthetic=True)
     assert 0.0 <= row_gru["test_acc"] <= 1.0
+
+
+def test_live_yaml_parameter_console_wiring():
+    from src.dataset_io import load_config
+    from src.model_registry import resolve_neural_model_specs
+    from src.tuning import tune_random_forest
+
+    cfg = load_config(ROOT)
+    for section in ("tuning", "neural_models", "analysis"):
+        assert section in cfg
+
+    # 1. Neural architecture YAML overrides propagate cleanly to specs
+    custom_cfg = {
+        "neural_models": {
+            "resmlp": {"hidden_dim": 64, "n_blocks": 3, "dropout": 0.15, "lr": 0.005},
+            "causal_rnn": {"hidden_dim": 48, "num_layers": 1, "lr": 0.003},
+            "causal_transformer": {"d_model": 32, "nhead": 2, "dim_feedforward": 64},
+        }
+    }
+    resolved = {s.model_id: s for s in resolve_neural_model_specs(custom_cfg)}
+    assert resolved["resmlp_z3"].arch_kwargs["hidden_dim"] == 64
+    assert resolved["resmlp_z3"].arch_kwargs["n_blocks"] == 3
+    assert resolved["resmlp_z3"].lr == 0.005
+    assert resolved["causal_gru_z3"].arch_kwargs["hidden_dim"] == 48
+    assert resolved["causal_transformer_z3"].arch_kwargs["d_model"] == 32
+
+    # 2. Custom Optuna search_space bounds are strictly respected
+    data = train_model._build_synthetic_benchmark_data(n_players=18, n_rounds=40, seed=11)
+    tight_space = {"num_leaves": [9, 11], "max_depth": [3, 4], "min_child_samples": [20, 30]}
+    _, hist = tune_lightgbm_optuna(
+        data.X_tr_z3, data.y_tr_z3,
+        eval_protocol="val",
+        X_va_fit=data.X_va_z3_fit, y_va_fit=data.y_va_z3_fit,
+        X_va_eval=data.X_va_z3, y_va_abs=data.y_va,
+        ref_va=data.ref_va, is_z3=True, n_trials=2, seed=11, n_jobs=2,
+        search_space=tight_space,
+    )
+    assert hist["num_leaves"].between(9, 11).all()
+    assert hist["max_depth"].between(3, 4).all()
+
+    # 3. Custom RF grid size takes effect directly
+    dev_m = data.eval_mask & data.abs_df["split"].isin(["train", "val"]) & (data.z3_df["target_z3"] >= 0)
+    rf_best, rf_hist = tune_random_forest(
+        data.z3_df.loc[dev_m, data.z3_feat_cols].values.astype(np.float32),
+        data.z3_df.loc[dev_m, "target_z3"].values.astype(int),
+        data.z3_df.loc[dev_m, "cv_fold"].values.astype(int),
+        is_z3=True,
+        ref_dev=data.z3_df.loc[dev_m, "ref_move"].values.astype(int),
+        y_abs_dev=data.z3_df.loc[dev_m, "human_move"].values.astype(int),
+        seed=11, n_jobs=2,
+        rf_grid={"n_estimators_search": 20, "n_estimators_final": 40, "max_depth": [6], "min_samples_leaf": [10, 20], "max_features": ["sqrt"]},
+    )
+    assert len(rf_hist) == 2
+    assert rf_best["n_estimators"] == 40
+
+
+def test_step4_to_step7_modular_functions_and_figure_ast():
+    import ast
+    from experiments import (
+        step4_ablations_and_stats as s4,
+        step5_online_meta_and_xai as s5,
+        step6_generalization_deepening as s6,
+        step7_plot_figures as s7,
+    )
+    from src.innovation import cluster_player_phenotypes
+
+    for fn_name in (
+        "run_null_controls", "run_window_sensitivity", "run_feature_group_ablations",
+        "run_all183_oof_and_nested_cv", "run_dyads_external_validation", "run_paired_significance_tests",
+    ):
+        assert callable(getattr(s4, fn_name))
+
+    for fn_name in (
+        "run_z3_sample_efficiency", "run_fixed_share_online_meta", "run_aha_changepoint_analysis",
+        "run_info_theory_bounds", "run_player_phenotyping_clustering", "run_treeshap_interpretability",
+    ):
+        assert callable(getattr(s5, fn_name))
+
+    for fn_name in (
+        "run_loso_and_hierarchy", "run_complexity_moderation",
+        "run_strengthened_controls_and_decomp", "run_matched_did_and_survey", "matched_did",
+    ):
+        assert callable(getattr(s6, fn_name))
+
+    # Verify clustering_k parameter dynamically controls K-Means clusters without leakage
+    rng = np.random.default_rng(7)
+    n_p = 24
+    pids = [f"p{i:02d}" for i in range(n_p)]
+    eda_syn = pd.DataFrame({
+        "player_id": pids,
+        "h_marginal": rng.uniform(1.0, 1.58, n_p),
+        "mi_both": rng.uniform(0.05, 0.9, n_p),
+        "lz_complexity_norm": rng.uniform(0.4, 1.0, n_p),
+        "win_stay": rng.uniform(0.1, 0.9, n_p),
+        "loss_stay": rng.uniform(0.1, 0.9, n_p),
+        "loss_up": rng.uniform(0.1, 0.9, n_p),
+        "stay_rate": rng.uniform(0.1, 0.8, n_p),
+        "win_rate": rng.uniform(0.25, 0.85, n_p),
+        "median_rt": rng.uniform(400, 1200, n_p),
+    })
+    oof_syn = pd.DataFrame({"player_id": pids, "accuracy": rng.uniform(0.4, 0.9, n_p), "log_loss": rng.uniform(0.3, 1.0, n_p)})
+    meta_syn = pd.DataFrame({"player_id": pids, "survey_q4": rng.uniform(0, 100, n_p)})
+    _, summ3, meta3 = cluster_player_phenotypes(eda_syn, oof_syn, meta_syn, seed=7, n_clusters=3)
+    _, summ4, meta4 = cluster_player_phenotypes(eda_syn, oof_syn, meta_syn, seed=7, n_clusters=4)
+    assert len(summ3) == 3 and meta3["selected_k"] == 3
+    assert len(summ4) == 4 and meta4["selected_k"] == 4
+
+    assert len(s7.FIGURE_SPECS) == 13
+    assert [sp.fig_id for sp in s7.FIGURE_SPECS] == [f"fig{i:02d}" for i in range(1, 14)]
+
+    # Verify zero undefined variables across all 13 individual plot_fig* functions
+    import builtins
+    tree = ast.parse((ROOT / "experiments" / "step7_plot_figures.py").read_text(encoding="utf-8"))
+    allowed = set(dir(builtins)) | {
+        "ROOT", "plt", "sns", "np", "pd", "json", "sys", "argparse", "Path", "dataclass", "Callable",
+        "confusion_matrix", "BOT_STRATEGY_ORDER", "calibration_curve_data", "BOT_SHORT_ZH",
+        "PALETTE", "save_figure", "setup_publication_style", "FigureContext", "FigureSpec",
+        "_ensure_plotting_deps", "_load_combined_leaderboard", "FIGURE_SPECS", "FIGURE_BY_ID",
+        "generate_figures", "main",
+    }
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("plot_"):
+            assigned, used = {"ctx"}, set()
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Name):
+                    (assigned if isinstance(sub.ctx, (ast.Store, ast.Param)) else used).add(sub.id)
+                elif isinstance(sub, ast.arg):
+                    assigned.add(sub.arg)
+                elif isinstance(sub, ast.ExceptHandler) and sub.name:
+                    assigned.add(sub.name)
+                elif isinstance(sub, (ast.Import, ast.ImportFrom)):
+                    for alias in sub.names:
+                        assigned.add(alias.asname or alias.name.split(".")[0])
+            assert sorted(used - assigned - allowed) == [], f"Undefined vars in {node.name}"
+

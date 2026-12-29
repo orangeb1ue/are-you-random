@@ -1,16 +1,10 @@
-"""Stage S9: Targeted Scientific Deepening Studies.
+"""Step 6: Generalization & Scientific Deepening Studies.
 
-Implements four high-value empirical investigations requested after Stage S8:
-  1. S9-1: Leave-One-Strategy-Out (LOSO) Cross-Opponent-Strategy Generalization (7-fold rotation)
-           with strict inner validation (zero leakage from held-out strategy) + Unified 4-Level Generalization Hierarchy.
-  2. S9-2: Opponent Complexity Moderation of the Predictability Paradox (using corrected strict inner-ES All-183 OOF):
-           overall vs. within-strategy demeaned correlations, stratified 7-strategy CIs/permutations/Holm,
-           HC3-robust OLS interaction models, and rigid-perseverator sensitivity check.
-  3. S9-3: Strengthened Randomness & Temporal-Dependency Controls:
-           repeated test-only shuffling (R=10), re-training from scratch on time-shuffled (R=5) and IID uniform (R=5) data,
-           and regime-stratified decomposition (Own-Only vs Own+Outcome vs Full) across L1/L2, L3, L4, and Human-vs-Human Dyads.
-  4. S9-4: Critical Re-Examination of Behavioral Regime Shifts ("Aha! Moment") via Round-Matched
-           Difference-in-Differences (DiD, exact round matching with player bootstrap) and external post-experiment survey validation.
+Structured into four self-contained analysis functions (runnable via `--part loso|rest|all`):
+  1. `run_loso_and_hierarchy`                 — 7-fold Leave-One-Strategy-Out (LOSO) + 4-Level Generalization Hierarchy
+  2. `run_complexity_moderation`              — Opponent complexity moderation of the Predictability Paradox (HC3 OLS + Freedman-Lane)
+  3. `run_strengthened_controls_and_decomp`   — Repeated test-only shuffling (R=10), retrained controls (R=5), & regime signal decomposition
+  4. `run_matched_did_and_survey`             — Round-matched Difference-in-Differences (DiD) for behavioral regime shifts + survey validation
 """
 
 from __future__ import annotations
@@ -175,336 +169,311 @@ def matched_did(trials: pd.DataFrame, changepoints: pd.DataFrame, seed: int, n_b
     }
 
 
-def main() -> None:
-    import argparse
+TIER_NUM_MAP = {
+    "prev_move_positive": 1,
+    "prev_move_negative": 1,
+    "opponent_prev_move_positive": 2,
+    "opponent_prev_move_nil": 2,
+    "win_nil_lose_positive": 3,
+    "win_positive_lose_negative": 3,
+    "outcome_transition_dual_dependency": 4,
+}
+TIER_CAT_MAP = {1: "Simple_L1L2", 2: "Simple_L1L2", 3: "Outcome_L3", 4: "Dual_L4"}
 
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--part", choices=["loso", "rest", "all"], default="all")
-    parser.add_argument("--loso-range", type=str, default="0:7", help="Fold slice start:end (default 0:7); only explicit partial slices reuse cached folds.")
-    args = parser.parse_args()
 
-    with open(ROOT / "configs/experiment_config.yaml", "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-
-    seed = cfg["project"]["random_seed"]
-    n_jobs = cfg["training"]["n_jobs"]
-    min_round = cfg["splits"]["primary_eval_min_round"]
-    proc_dir = ROOT / cfg["data"]["processed_dir"]
-    res_dir = ROOT / "results"
-    preds_dir = res_dir / "preds"
-
-    trials = pd.read_parquet(proc_dir / "primary_trials.parquet")
-    abs_df = pd.read_parquet(proc_dir / "primary_features_w10.parquet")
-    z3_df = pd.read_parquet(proc_dir / "primary_features_z3_w10.parquet")
-    splits = pd.read_csv(proc_dir / "primary_splits.csv")
-    player_meta = pd.read_csv(proc_dir / "primary_players.csv")
-
-    dyad_trials = pd.read_parquet(proc_dir / "dyads_trials.parquet")
-    dyad_z3 = pd.read_parquet(proc_dir / "dyads_features_z3_w10.parquet")
-    dyad_splits = pd.read_csv(proc_dir / "dyads_splits.csv")
-
-    eda_p = pd.read_csv(res_dir / "s1_player_eda_primary.csv")
-    s4_bot_oof = pd.read_csv(res_dir / "s4_all183_by_bot_strategy.csv")
-    s4_pm_oof = pd.read_csv(res_dir / "s4_all183_player_oof_metrics.csv")
-    s4_dyad_val = pd.read_csv(res_dir / "s4_dyads_external_validation.csv")
-    s5_clust = pd.read_csv(res_dir / "s5_player_clusters.csv")
-    s5_aha_cp = pd.read_csv(res_dir / "s5_aha_changepoints.csv")
-    s5_aha_tr = pd.read_csv(res_dir / "s5_aha_aligned_trajectories.csv")
-
-    with open(res_dir / "s1_data_audit_and_features.json", "r", encoding="utf-8") as f:
-        s1_meta = json.load(f)
-    with open(res_dir / "s3_tuning_and_ensemble_meta.json", "r", encoding="utf-8") as f:
-        s3_meta = json.load(f)
-
-    z3_feat_cols = s1_meta["z3_feature_names"]
-    lgb_z3_params = dict(s3_meta["best_hyperparams"]["LightGBM_Z3"])
-
-    # =========================================================================
-    # S9-1: LEAVE-ONE-STRATEGY-OUT (LOSO) CROSS-OPPONENT-STRATEGY GENERALIZATION
-    # =========================================================================
+def run_loso_and_hierarchy(
+    trials: pd.DataFrame,
+    abs_df: pd.DataFrame,
+    z3_df: pd.DataFrame,
+    splits: pd.DataFrame,
+    s4_bot_oof: pd.DataFrame,
+    s4_pm_oof: pd.DataFrame,
+    s4_dyad_val: pd.DataFrame,
+    z3_feat_cols: list[str],
+    loso_range: str,
+    cfg: dict,
+    min_round: int,
+    seed: int,
+    n_jobs: int,
+    res_dir: Path,
+    preds_dir: Path,
+) -> bool:
+    """[S9-1] 7-fold Leave-One-Strategy-Out generalization + 4-Level Generalization Hierarchy."""
+    print("=== [S9-1] Running Leave-One-Strategy-Out (LOSO) 7-Fold Cross-Strategy Generalization ===")
     loso_meta_path = res_dir / "s9_loso_meta.json"
-    if args.part in ("loso", "all"):
-        print("=== [S9-1] Running Leave-One-Strategy-Out (LOSO) 7-Fold Cross-Strategy Generalization ===")
-        eval_mask = (z3_df["round_index"] >= min_round) & (z3_df["is_valid_target"])
-        player_tbl = splits[["player_id", "bot_strategy"]].drop_duplicates().sort_values("player_id").reset_index(drop=True)
+    eval_mask = (z3_df["round_index"] >= min_round) & (z3_df["is_valid_target"])
+    player_tbl = splits[["player_id", "bot_strategy"]].drop_duplicates().sort_values("player_id").reset_index(drop=True)
 
-        # Pre-compute strictly causal Online Individual VMM across all 183 players (zero training!)
-        ovmm = OnlineIndividualVMM(alpha=1.5)
-        ovmm_all_probs = ovmm.predict_proba(abs_df.reset_index(drop=True))
+    ovmm = OnlineIndividualVMM(alpha=1.5)
+    ovmm_all_probs = ovmm.predict_proba(abs_df.reset_index(drop=True))
 
-        # Candidate regularization presets selected STRICTLY on inner-val of the 6 training strategies!
-        lgb_presets = [
-            {"name": "conservative", "num_leaves": 15, "max_depth": 4, "min_child_samples": 100, "learning_rate": 0.04, "subsample": 0.8, "colsample_bytree": 0.6, "reg_alpha": 2.0, "reg_lambda": 5.0},
-            {"name": "balanced", "num_leaves": 31, "max_depth": 6, "min_child_samples": 50, "learning_rate": 0.04, "subsample": 0.8, "colsample_bytree": 0.7, "reg_alpha": 0.5, "reg_lambda": 2.0},
-            {"name": "expressive", "num_leaves": 47, "max_depth": 8, "min_child_samples": 30, "learning_rate": 0.03, "subsample": 0.85, "colsample_bytree": 0.8, "reg_alpha": 0.1, "reg_lambda": 1.0},
-        ]
+    lgb_presets = [
+        {"name": "conservative", "num_leaves": 15, "max_depth": 4, "min_child_samples": 100, "learning_rate": 0.04, "subsample": 0.8, "colsample_bytree": 0.6, "reg_alpha": 2.0, "reg_lambda": 5.0},
+        {"name": "balanced", "num_leaves": 31, "max_depth": 6, "min_child_samples": 50, "learning_rate": 0.04, "subsample": 0.8, "colsample_bytree": 0.7, "reg_alpha": 0.5, "reg_lambda": 2.0},
+        {"name": "expressive", "num_leaves": 47, "max_depth": 8, "min_child_samples": 30, "learning_rate": 0.03, "subsample": 0.85, "colsample_bytree": 0.8, "reg_alpha": 0.1, "reg_lambda": 1.0},
+    ]
 
-        f_start, f_end = [int(x) for x in args.loso_range.split(":")]
-        fold_cache_dir = preds_dir / "s9_loso_folds"
-        fold_cache_dir.mkdir(parents=True, exist_ok=True)
+    loso_gru_epochs = int(cfg["training"].get("loso_gru_epochs", 45))
+    loso_gru_patience = int(cfg["training"].get("loso_gru_patience", 8))
 
-        loso_rows = []
-        loso_oof_lgb = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
-        loso_oof_lr = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
-        loso_oof_gru = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
+    f_start, f_end = [int(x) for x in loso_range.split(":")]
+    fold_cache_dir = preds_dir / "s9_loso_folds"
+    fold_cache_dir.mkdir(parents=True, exist_ok=True)
 
-        for s_idx, held_out_strat in enumerate(BOT_STRATEGY_ORDER):
-            te_pids = set(player_tbl.loc[player_tbl["bot_strategy"] == held_out_strat, "player_id"])
-            te_m = eval_mask & z3_df["player_id"].isin(te_pids)
-            npz_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.npz"
-            meta_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.json"
+    loso_rows = []
+    loso_oof_lgb = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
+    loso_oof_lr = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
+    loso_oof_gru = np.full((len(z3_df), 3), 1.0 / 3.0, dtype=np.float64)
 
-            if args.loso_range != "0:7" and npz_p.exists() and meta_p.exists():
-                z_c = np.load(npz_p)
-                loso_oof_lgb[te_m.values] = z_c["lgb"]
-                loso_oof_lr[te_m.values] = z_c["lr"]
-                loso_oof_gru[te_m.values] = z_c["gru"]
-                with open(meta_p, "r", encoding="utf-8") as f_m:
-                    row_c = json.load(f_m)
-                loso_rows.append(row_c)
-                print(f"  [CACHED] LOSO [{held_out_strat:34s}] -> LGBM={row_c['loso_lgbm_acc']:.4f}, GRU={row_c['loso_gru_acc']:.4f}")
-                continue
+    for s_idx, held_out_strat in enumerate(BOT_STRATEGY_ORDER):
+        te_pids = set(player_tbl.loc[player_tbl["bot_strategy"] == held_out_strat, "player_id"])
+        te_m = eval_mask & z3_df["player_id"].isin(te_pids)
+        npz_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.npz"
+        meta_p = fold_cache_dir / f"fold_{s_idx}_{held_out_strat}.json"
 
-            if not (f_start <= s_idx < f_end):
-                continue
+        if loso_range != "0:7" and npz_p.exists() and meta_p.exists():
+            z_c = np.load(npz_p)
+            loso_oof_lgb[te_m.values] = z_c["lgb"]
+            loso_oof_lr[te_m.values] = z_c["lr"]
+            loso_oof_gru[te_m.values] = z_c["gru"]
+            with open(meta_p, "r", encoding="utf-8") as f_m:
+                row_c = json.load(f_m)
+            loso_rows.append(row_c)
+            print(f"  [CACHED] LOSO [{held_out_strat:34s}] -> LGBM={row_c['loso_lgbm_acc']:.4f}, GRU={row_c['loso_gru_acc']:.4f}")
+            continue
 
-            dev_tbl = player_tbl.loc[player_tbl["bot_strategy"] != held_out_strat].reset_index(drop=True)
+        if not (f_start <= s_idx < f_end):
+            continue
 
-            # Stratified 80/20 inner split within the 6 training strategies ONLY (ZERO access to held_out_strat!)
-            skf_in = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed + s_idx)
-            in_tr_idx, in_va_idx = next(skf_in.split(dev_tbl, dev_tbl["bot_strategy"]))
-            in_tr_pids = set(dev_tbl.iloc[in_tr_idx]["player_id"])
-            in_va_pids = set(dev_tbl.iloc[in_va_idx]["player_id"])
-            assert len(te_pids & in_tr_pids) == 0 and len(te_pids & in_va_pids) == 0
+        dev_tbl = player_tbl.loc[player_tbl["bot_strategy"] != held_out_strat].reset_index(drop=True)
+        skf_in = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed + s_idx)
+        in_tr_idx, in_va_idx = next(skf_in.split(dev_tbl, dev_tbl["bot_strategy"]))
+        in_tr_pids = set(dev_tbl.iloc[in_tr_idx]["player_id"])
+        in_va_pids = set(dev_tbl.iloc[in_va_idx]["player_id"])
+        assert len(te_pids & in_tr_pids) == 0 and len(te_pids & in_va_pids) == 0
 
-            tr_m = eval_mask & z3_df["player_id"].isin(in_tr_pids) & (z3_df["target_z3"] >= 0)
-            va_m = eval_mask & z3_df["player_id"].isin(in_va_pids) & (z3_df["target_z3"] >= 0)
+        tr_m = eval_mask & z3_df["player_id"].isin(in_tr_pids) & (z3_df["target_z3"] >= 0)
+        va_m = eval_mask & z3_df["player_id"].isin(in_va_pids) & (z3_df["target_z3"] >= 0)
 
-            X_tr = z3_df.loc[tr_m, z3_feat_cols].values.astype(np.float32)
-            y_tr = z3_df.loc[tr_m, "target_z3"].values.astype(int)
-            X_va = z3_df.loc[va_m, z3_feat_cols].values.astype(np.float32)
-            y_va = z3_df.loc[va_m, "target_z3"].values.astype(int)
-            y_va_abs = z3_df.loc[va_m, "human_move"].values.astype(int)
-            ref_va = z3_df.loc[va_m, "ref_move"].values.astype(int)
+        X_tr = z3_df.loc[tr_m, z3_feat_cols].values.astype(np.float32)
+        y_tr = z3_df.loc[tr_m, "target_z3"].values.astype(int)
+        X_va = z3_df.loc[va_m, z3_feat_cols].values.astype(np.float32)
+        y_va = z3_df.loc[va_m, "target_z3"].values.astype(int)
+        y_va_abs = z3_df.loc[va_m, "human_move"].values.astype(int)
+        ref_va = z3_df.loc[va_m, "ref_move"].values.astype(int)
 
-            X_te = z3_df.loc[te_m, z3_feat_cols].values.astype(np.float32)
-            y_te = z3_df.loc[te_m, "human_move"].values.astype(int)
-            p_te_ids = z3_df.loc[te_m, "player_id"].values
-            ref_te = z3_df.loc[te_m, "ref_move"].values.astype(int)
+        X_te = z3_df.loc[te_m, z3_feat_cols].values.astype(np.float32)
+        y_te = z3_df.loc[te_m, "human_move"].values.astype(int)
+        p_te_ids = z3_df.loc[te_m, "player_id"].values
+        ref_te = z3_df.loc[te_m, "ref_move"].values.astype(int)
 
-            # 1) Select best LightGBM-Z3 preset strictly on inner-val of the 6 seen strategies
-            best_ll_in = 1e9
-            best_mdl = None
-            best_preset_name = ""
-            for pr in lgb_presets:
-                params = {
-                    "objective": "multiclass", "num_class": 3, "n_estimators": 600, "subsample_freq": 1,
-                    "random_state": seed + s_idx, "n_jobs": n_jobs, "verbose": -1,
-                    **{k: v for k, v in pr.items() if k != "name"},
-                }
-                mdl = lgb.LGBMClassifier(**params)
-                p_va_rel, _, _ = fit_and_predict_tabular(mdl, X_tr, y_tr, X_va, X_va, y_va, early_stopping_rounds=35)
-                ll_v = float(log_loss(y_va_abs, normalize_probs(z3_probs_to_absolute_probs(p_va_rel, ref_va)), labels=[0, 1, 2]))
-                if ll_v < best_ll_in:
-                    best_ll_in = ll_v
-                    best_mdl = mdl
-                    best_preset_name = pr["name"]
-
-            p_te_lgb = z3_probs_to_absolute_probs(best_mdl.predict_proba(X_te), ref_te)
-            loso_oof_lgb[te_m.values] = p_te_lgb
-
-            # 2) LogisticRegression-Z3 with inner-Val C selection
-            best_c_ll = 1e9
-            best_lr = None
-            for c_val in [0.01, 0.05, 0.2, 1.0]:
-                lr_m = Pipeline([("sc", StandardScaler()), ("clf", LogisticRegression(max_iter=400, C=c_val, random_state=seed))])
-                p_va_r, _, _ = fit_and_predict_tabular(lr_m, X_tr, y_tr, X_va)
-                ll_v = float(log_loss(y_va_abs, normalize_probs(z3_probs_to_absolute_probs(p_va_r, ref_va)), labels=[0, 1, 2]))
-                if ll_v < best_c_ll:
-                    best_c_ll = ll_v
-                    best_lr = lr_m
-            p_te_lr = z3_probs_to_absolute_probs(best_lr.predict_proba(X_te), ref_te)
-            loso_oof_lr[te_m.values] = p_te_lr
-
-            # 3) Full-Trajectory Causal-GRU (Absolute, raw 27-dim inputs) LOSO transfer!
-            loso_split_df = player_tbl[["player_id"]].copy()
-            loso_split_df["split"] = loso_split_df["player_id"].map(
-                lambda p: "test" if p in te_pids else ("val" if p in in_va_pids else "train")
-            )
-            tr_seq = build_trajectory_tensors(trials, loso_split_df, "train", z3_mode=False, min_eval_round=min_round)
-            va_seq = build_trajectory_tensors(trials, loso_split_df, "val", z3_mode=False, min_eval_round=min_round)
-            te_seq = build_trajectory_tensors(trials, loso_split_df, "test", z3_mode=False, min_eval_round=min_round)
-            gru_m = CausalRNNModel(in_dim=27, hidden_dim=64, num_layers=2, dropout=0.25, rnn_type="gru")
-            _, p_te_gru_seq, _, _, _, _ = train_sequence_model(
-                gru_m, tr_seq, va_seq, te_seq, z3_mode=False, lr=2e-3, weight_decay=1e-2, batch_size=16, epochs=45, patience=8, seed=seed + s_idx
-            )
-            # Verify alignment (both sorted by player_id, round_index)
-            assert (te_seq["y_abs"][te_seq["eval_mask"]] == y_te).all()
-            loso_oof_gru[te_m.values] = p_te_gru_seq
-
-            # Baselines on held-out strategy
-            p_te_freq = abs_df.loc[te_m, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
-            p_te_ovmm = ovmm_all_probs[te_m.values]
-
-            m_freq = evaluate_predictions(y_te, p_te_freq, p_te_ids, n_bootstrap=1000, seed=seed)
-            m_ovmm = evaluate_predictions(y_te, p_te_ovmm, p_te_ids, n_bootstrap=1000, seed=seed)
-            m_lr = evaluate_predictions(y_te, p_te_lr, p_te_ids, n_bootstrap=1000, seed=seed)
-            m_gru = evaluate_predictions(y_te, p_te_gru_seq, p_te_ids, n_bootstrap=1000, seed=seed)
-            m_lgb = evaluate_predictions(y_te, p_te_lgb, p_te_ids, n_bootstrap=2000, seed=seed)
-
-            indist_row = s4_bot_oof[s4_bot_oof["bot_strategy"] == held_out_strat].iloc[0]
-
-            row_cur = {
-                "held_out_strategy": held_out_strat,
-                "n_players": int(len(te_pids)),
-                "selected_preset": best_preset_name,
-                "freq_acc": m_freq["accuracy"],
-                "ovmm_acc": m_ovmm["accuracy"],
-                "ovmm_ll": m_ovmm["log_loss"],
-                "loso_lr_acc": m_lr["accuracy"],
-                "loso_lr_ll": m_lr["log_loss"],
-                "loso_gru_acc": m_gru["accuracy"],
-                "loso_gru_ll": m_gru["log_loss"],
-                "loso_lgbm_acc": m_lgb["accuracy"],
-                "loso_lgbm_acc_ci_lo": m_lgb["player_acc_ci95_lo"],
-                "loso_lgbm_acc_ci_hi": m_lgb["player_acc_ci95_hi"],
-                "loso_lgbm_ll": m_lgb["log_loss"],
-                "loso_lgbm_ll_ci_lo": m_lgb["player_ll_ci95_lo"],
-                "loso_lgbm_ll_ci_hi": m_lgb["player_ll_ci95_hi"],
-                "indist_oof_acc": float(indist_row["lgbm_z3_acc"]),
-                "indist_oof_ll": float(indist_row["lgbm_z3_ll"]),
-                "acc_drop_indist_minus_loso": float(indist_row["lgbm_z3_acc"]) - m_lgb["accuracy"],
-                "ll_increase_loso_minus_indist": m_lgb["log_loss"] - float(indist_row["lgbm_z3_ll"]),
+        best_ll_in = 1e9
+        best_mdl = None
+        best_preset_name = ""
+        for pr in lgb_presets:
+            params = {
+                "objective": "multiclass", "num_class": 3, "n_estimators": 600, "subsample_freq": 1,
+                "random_state": seed + s_idx, "n_jobs": n_jobs, "verbose": -1,
+                **{k: v for k, v in pr.items() if k != "name"},
             }
-            np.savez_compressed(npz_p, lgb=p_te_lgb, lr=p_te_lr, gru=p_te_gru_seq)
-            save_json(row_cur, meta_p)
-            loso_rows.append(row_cur)
-            print(
-                f"  LOSO [{held_out_strat:34s}] (n={len(te_pids):2d}) | "
-                f"InDist={indist_row['lgbm_z3_acc']:.4f} -> LOSO LGBM={m_lgb['accuracy']:.4f} (LL={m_lgb['log_loss']:.4f}), "
-                f"GRU={m_gru['accuracy']:.4f}, LR={m_lr['accuracy']:.4f}, OVMM={m_ovmm['accuracy']:.4f}"
-            )
+            mdl = lgb.LGBMClassifier(**params)
+            p_va_rel, _, _ = fit_and_predict_tabular(mdl, X_tr, y_tr, X_va, X_va, y_va, early_stopping_rounds=35)
+            ll_v = float(log_loss(y_va_abs, normalize_probs(z3_probs_to_absolute_probs(p_va_rel, ref_va)), labels=[0, 1, 2]))
+            if ll_v < best_ll_in:
+                best_ll_in = ll_v
+                best_mdl = mdl
+                best_preset_name = pr["name"]
 
-        if len(loso_rows) < len(BOT_STRATEGY_ORDER):
-            print(f"[S9-1] Completed {len(loso_rows)}/{len(BOT_STRATEGY_ORDER)} LOSO folds; run remaining folds to aggregate.")
-            return
+        p_te_lgb = z3_probs_to_absolute_probs(best_mdl.predict_proba(X_te), ref_te)
+        loso_oof_lgb[te_m.values] = p_te_lgb
 
-        loso_df = pd.DataFrame(loso_rows)
-        loso_df.to_csv(res_dir / "s9_loso_by_strategy.csv", index=False)
+        best_c_ll = 1e9
+        best_lr = None
+        for c_val in [0.01, 0.05, 0.2, 1.0]:
+            lr_m = Pipeline([("sc", StandardScaler()), ("clf", LogisticRegression(max_iter=400, C=c_val, random_state=seed))])
+            p_va_r, _, _ = fit_and_predict_tabular(lr_m, X_tr, y_tr, X_va)
+            ll_v = float(log_loss(y_va_abs, normalize_probs(z3_probs_to_absolute_probs(p_va_r, ref_va)), labels=[0, 1, 2]))
+            if ll_v < best_c_ll:
+                best_c_ll = ll_v
+                best_lr = lr_m
+        p_te_lr = z3_probs_to_absolute_probs(best_lr.predict_proba(X_te), ref_te)
+        loso_oof_lr[te_m.values] = p_te_lr
 
-        # Overall pooled LOSO metrics across all 183 players + significance tests
-        y_all = z3_df.loc[eval_mask, "human_move"].values.astype(int)
-        p_all_ids = z3_df.loc[eval_mask, "player_id"].values
-        m_loso_lgb_all = evaluate_predictions(y_all, loso_oof_lgb[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
-        m_loso_lr_all = evaluate_predictions(y_all, loso_oof_lr[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
-        m_loso_gru_all = evaluate_predictions(y_all, loso_oof_gru[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
-        m_ovmm_all = evaluate_predictions(y_all, ovmm_all_probs[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
-        p_freq_all = abs_df.loc[eval_mask, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
-        m_freq_all = evaluate_predictions(y_all, p_freq_all, p_all_ids, n_bootstrap=2000, seed=seed)
+        loso_split_df = player_tbl[["player_id"]].copy()
+        loso_split_df["split"] = loso_split_df["player_id"].map(
+            lambda p: "test" if p in te_pids else ("val" if p in in_va_pids else "train")
+        )
+        tr_seq = build_trajectory_tensors(trials, loso_split_df, "train", z3_mode=False, min_eval_round=min_round)
+        va_seq = build_trajectory_tensors(trials, loso_split_df, "val", z3_mode=False, min_eval_round=min_round)
+        te_seq = build_trajectory_tensors(trials, loso_split_df, "test", z3_mode=False, min_eval_round=min_round)
+        gru_m = CausalRNNModel(in_dim=27, hidden_dim=64, num_layers=2, dropout=0.25, rnn_type="gru")
+        _, p_te_gru_seq, _, _, _, _ = train_sequence_model(
+            gru_m, tr_seq, va_seq, te_seq,
+            z3_mode=False, lr=2e-3, weight_decay=1e-2, batch_size=16,
+            epochs=loso_gru_epochs, patience=loso_gru_patience, seed=seed + s_idx,
+        )
+        assert (te_seq["y_abs"][te_seq["eval_mask"]] == y_te).all()
+        loso_oof_gru[te_m.values] = p_te_gru_seq
 
-        pm_loso_lgb = compute_player_level_metrics(y_all, loso_oof_lgb[eval_mask.values], p_all_ids)
-        pm_loso_gru = compute_player_level_metrics(y_all, loso_oof_gru[eval_mask.values], p_all_ids)
-        pm_ovmm = compute_player_level_metrics(y_all, ovmm_all_probs[eval_mask.values], p_all_ids)
-        pm_freq = compute_player_level_metrics(y_all, p_freq_all, p_all_ids)
-        pm_unif = compute_uniform_player_metrics(p_all_ids)
+        p_te_freq = abs_df.loc[te_m, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
+        p_te_ovmm = ovmm_all_probs[te_m.values]
 
-        loso_sigs = {
-            "LOSO_LGBM_vs_Uniform_LL": paired_player_significance_test(pm_loso_lgb, pm_unif, "log_loss", seed=seed),
-            "LOSO_LGBM_vs_OnlineFreq_LL": paired_player_significance_test(pm_loso_lgb, pm_freq, "log_loss", seed=seed),
-            "LOSO_LGBM_vs_OnlineVMM_LL": paired_player_significance_test(pm_loso_lgb, pm_ovmm, "log_loss", seed=seed),
-            "LOSO_LGBM_vs_InDistOOF_LL": paired_player_significance_test(pm_loso_lgb, s4_pm_oof, "log_loss", seed=seed),
-            "LOSO_GRU_vs_OnlineFreq_LL": paired_player_significance_test(pm_loso_gru, pm_freq, "log_loss", seed=seed),
+        m_freq = evaluate_predictions(y_te, p_te_freq, p_te_ids, n_bootstrap=1000, seed=seed)
+        m_ovmm = evaluate_predictions(y_te, p_te_ovmm, p_te_ids, n_bootstrap=1000, seed=seed)
+        m_lr = evaluate_predictions(y_te, p_te_lr, p_te_ids, n_bootstrap=1000, seed=seed)
+        m_gru = evaluate_predictions(y_te, p_te_gru_seq, p_te_ids, n_bootstrap=1000, seed=seed)
+        m_lgb = evaluate_predictions(y_te, p_te_lgb, p_te_ids, n_bootstrap=2000, seed=seed)
+
+        indist_row = s4_bot_oof[s4_bot_oof["bot_strategy"] == held_out_strat].iloc[0]
+        row_cur = {
+            "held_out_strategy": held_out_strat,
+            "n_players": int(len(te_pids)),
+            "selected_preset": best_preset_name,
+            "freq_acc": m_freq["accuracy"],
+            "ovmm_acc": m_ovmm["accuracy"],
+            "ovmm_ll": m_ovmm["log_loss"],
+            "loso_lr_acc": m_lr["accuracy"],
+            "loso_lr_ll": m_lr["log_loss"],
+            "loso_gru_acc": m_gru["accuracy"],
+            "loso_gru_ll": m_gru["log_loss"],
+            "loso_lgbm_acc": m_lgb["accuracy"],
+            "loso_lgbm_acc_ci_lo": m_lgb["player_acc_ci95_lo"],
+            "loso_lgbm_acc_ci_hi": m_lgb["player_acc_ci95_hi"],
+            "loso_lgbm_ll": m_lgb["log_loss"],
+            "loso_lgbm_ll_ci_lo": m_lgb["player_ll_ci95_lo"],
+            "loso_lgbm_ll_ci_hi": m_lgb["player_ll_ci95_hi"],
+            "indist_oof_acc": float(indist_row["lgbm_z3_acc"]),
+            "indist_oof_ll": float(indist_row["lgbm_z3_ll"]),
+            "acc_drop_indist_minus_loso": float(indist_row["lgbm_z3_acc"]) - m_lgb["accuracy"],
+            "ll_increase_loso_minus_indist": m_lgb["log_loss"] - float(indist_row["lgbm_z3_ll"]),
         }
+        np.savez_compressed(npz_p, lgb=p_te_lgb, lr=p_te_lr, gru=p_te_gru_seq)
+        save_json(row_cur, meta_p)
+        loso_rows.append(row_cur)
         print(
-            f"\n  [LOSO Overall, N=183] LightGBM-Z3={m_loso_lgb_all['accuracy']:.4f} (LL={m_loso_lgb_all['log_loss']:.4f}), "
-            f"LR-Z3={m_loso_lr_all['accuracy']:.4f} (LL={m_loso_lr_all['log_loss']:.4f}), "
-            f"Causal-GRU={m_loso_gru_all['accuracy']:.4f} (LL={m_loso_gru_all['log_loss']:.4f}), "
-            f"Online-VMM={m_ovmm_all['accuracy']:.4f} (LL={m_ovmm_all['log_loss']:.4f})"
+            f"  LOSO [{held_out_strat:34s}] (n={len(te_pids):2d}) | "
+            f"InDist={indist_row['lgbm_z3_acc']:.4f} -> LOSO LGBM={m_lgb['accuracy']:.4f} (LL={m_lgb['log_loss']:.4f}), "
+            f"GRU={m_gru['accuracy']:.4f}, LR={m_lr['accuracy']:.4f}, OVMM={m_ovmm['accuracy']:.4f}"
         )
 
-        # Unified 4-Level Generalization Hierarchy table
-        with open(res_dir / "s4_summary_meta.json", "r", encoding="utf-8") as f:
-            s4_meta = json.load(f)
-        m_indist_all = s4_meta["all183_oof_overall"]
-        zs_dyad_row = s4_dyad_val[s4_dyad_val["model"] == "LightGBM-Z3 (Zero-Shot from Bot)"].iloc[0]
-        in_dyad_row = s4_dyad_val[s4_dyad_val["model"] == "LightGBM-Z3 (5-Fold Dyad-CV All53)"].iloc[0]
+    if len(loso_rows) < len(BOT_STRATEGY_ORDER):
+        print(f"[S9-1] Completed {len(loso_rows)}/{len(BOT_STRATEGY_ORDER)} LOSO folds; run remaining folds to aggregate.")
+        return False
 
-        gen_hier = pd.DataFrame(
-            [
-                {
-                    "level": "L1: Cross-Player In-Distribution (All-183 5-Fold)",
-                    "regime": "Unseen players, seen bot strategies",
-                    "n_units": "183 players",
-                    "accuracy": m_indist_all["accuracy"],
-                    "acc_ci_lo": m_indist_all["player_acc_ci95_lo"],
-                    "acc_ci_hi": m_indist_all["player_acc_ci95_hi"],
-                    "log_loss": m_indist_all["log_loss"],
-                    "ll_ci_lo": m_indist_all["player_ll_ci95_lo"],
-                    "ll_ci_hi": m_indist_all["player_ll_ci95_hi"],
-                    "info_gain_bits": m_indist_all["info_gain_bits_vs_uniform"],
-                },
-                {
-                    "level": "L2: Cross-Strategy LOSO (7-Fold Unseen Bot)",
-                    "regime": "Unseen players + unseen bot strategy",
-                    "n_units": "183 players (7 bots)",
-                    "accuracy": m_loso_lgb_all["accuracy"],
-                    "acc_ci_lo": m_loso_lgb_all["player_acc_ci95_lo"],
-                    "acc_ci_hi": m_loso_lgb_all["player_acc_ci95_hi"],
-                    "log_loss": m_loso_lgb_all["log_loss"],
-                    "ll_ci_lo": m_loso_lgb_all["player_ll_ci95_lo"],
-                    "ll_ci_hi": m_loso_lgb_all["player_ll_ci95_hi"],
-                    "info_gain_bits": m_loso_lgb_all["info_gain_bits_vs_uniform"],
-                },
-                {
-                    "level": "L3: Cross-Dataset Zero-Shot (Bot -> Human Dyads)",
-                    "regime": "Unseen humans vs. real human opponents",
-                    "n_units": "53 dyads (106 humans)",
-                    "accuracy": float(zs_dyad_row["accuracy"]),
-                    "acc_ci_lo": float(zs_dyad_row["player_acc_ci95_lo"]),
-                    "acc_ci_hi": float(zs_dyad_row["player_acc_ci95_hi"]),
-                    "log_loss": float(zs_dyad_row["log_loss"]),
-                    "ll_ci_lo": float(zs_dyad_row["player_ll_ci95_lo"]),
-                    "ll_ci_hi": float(zs_dyad_row["player_ll_ci95_hi"]),
-                    "info_gain_bits": float(zs_dyad_row["info_gain_bits_vs_uniform"]),
-                },
-                {
-                    "level": "L4: In-Domain Human-vs-Human (5-Fold Dyad-CV)",
-                    "regime": "Trained & tested on real human dyads",
-                    "n_units": "53 dyads (106 humans)",
-                    "accuracy": float(in_dyad_row["accuracy"]),
-                    "acc_ci_lo": float(in_dyad_row["player_acc_ci95_lo"]),
-                    "acc_ci_hi": float(in_dyad_row["player_acc_ci95_hi"]),
-                    "log_loss": float(in_dyad_row["log_loss"]),
-                    "ll_ci_lo": float(in_dyad_row["player_ll_ci95_lo"]),
-                    "ll_ci_hi": float(in_dyad_row["player_ll_ci95_hi"]),
-                    "info_gain_bits": float(in_dyad_row["info_gain_bits_vs_uniform"]),
-                },
-            ]
-        )
-        gen_hier.to_csv(res_dir / "s9_generalization_hierarchy.csv", index=False)
+    pd.DataFrame(loso_rows).to_csv(res_dir / "s9_loso_by_strategy.csv", index=False)
 
-        save_json(
+    y_all = z3_df.loc[eval_mask, "human_move"].values.astype(int)
+    p_all_ids = z3_df.loc[eval_mask, "player_id"].values
+    m_loso_lgb_all = evaluate_predictions(y_all, loso_oof_lgb[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
+    m_loso_lr_all = evaluate_predictions(y_all, loso_oof_lr[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
+    m_loso_gru_all = evaluate_predictions(y_all, loso_oof_gru[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
+    m_ovmm_all = evaluate_predictions(y_all, ovmm_all_probs[eval_mask.values], p_all_ids, n_bootstrap=2000, seed=seed)
+    p_freq_all = abs_df.loc[eval_mask, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
+    m_freq_all = evaluate_predictions(y_all, p_freq_all, p_all_ids, n_bootstrap=2000, seed=seed)
+
+    pm_loso_lgb = compute_player_level_metrics(y_all, loso_oof_lgb[eval_mask.values], p_all_ids)
+    pm_loso_gru = compute_player_level_metrics(y_all, loso_oof_gru[eval_mask.values], p_all_ids)
+    pm_ovmm = compute_player_level_metrics(y_all, ovmm_all_probs[eval_mask.values], p_all_ids)
+    pm_freq = compute_player_level_metrics(y_all, p_freq_all, p_all_ids)
+    pm_unif = compute_uniform_player_metrics(p_all_ids)
+
+    loso_sigs = {
+        "LOSO_LGBM_vs_Uniform_LL": paired_player_significance_test(pm_loso_lgb, pm_unif, "log_loss", seed=seed),
+        "LOSO_LGBM_vs_OnlineFreq_LL": paired_player_significance_test(pm_loso_lgb, pm_freq, "log_loss", seed=seed),
+        "LOSO_LGBM_vs_OnlineVMM_LL": paired_player_significance_test(pm_loso_lgb, pm_ovmm, "log_loss", seed=seed),
+        "LOSO_LGBM_vs_InDistOOF_LL": paired_player_significance_test(pm_loso_lgb, s4_pm_oof, "log_loss", seed=seed),
+        "LOSO_GRU_vs_OnlineFreq_LL": paired_player_significance_test(pm_loso_gru, pm_freq, "log_loss", seed=seed),
+    }
+    print(
+        f"\n  [LOSO Overall, N=183] LightGBM-Z3={m_loso_lgb_all['accuracy']:.4f} (LL={m_loso_lgb_all['log_loss']:.4f}), "
+        f"LR-Z3={m_loso_lr_all['accuracy']:.4f} (LL={m_loso_lr_all['log_loss']:.4f}), "
+        f"Causal-GRU={m_loso_gru_all['accuracy']:.4f} (LL={m_loso_gru_all['log_loss']:.4f}), "
+        f"Online-VMM={m_ovmm_all['accuracy']:.4f} (LL={m_ovmm_all['log_loss']:.4f})"
+    )
+
+    with open(res_dir / "s4_summary_meta.json", "r", encoding="utf-8") as f:
+        s4_meta = json.load(f)
+    m_indist_all = s4_meta["all183_oof_overall"]
+    zs_dyad_row = s4_dyad_val[s4_dyad_val["model"] == "LightGBM-Z3 (Zero-Shot from Bot)"].iloc[0]
+    in_dyad_row = s4_dyad_val[s4_dyad_val["model"] == "LightGBM-Z3 (5-Fold Dyad-CV All53)"].iloc[0]
+
+    gen_hier = pd.DataFrame(
+        [
             {
-                "lgbm_z3": m_loso_lgb_all,
-                "lr_z3": m_loso_lr_all,
-                "causal_gru": m_loso_gru_all,
-                "online_vmm": m_ovmm_all,
-                "online_freq": m_freq_all,
-                "significance_tests": loso_sigs,
+                "level": "L1: Cross-Player In-Distribution (All-183 5-Fold)",
+                "regime": "Unseen players, seen bot strategies",
+                "n_units": "183 players",
+                "accuracy": m_indist_all["accuracy"],
+                "acc_ci_lo": m_indist_all["player_acc_ci95_lo"],
+                "acc_ci_hi": m_indist_all["player_acc_ci95_hi"],
+                "log_loss": m_indist_all["log_loss"],
+                "ll_ci_lo": m_indist_all["player_ll_ci95_lo"],
+                "ll_ci_hi": m_indist_all["player_ll_ci95_hi"],
+                "info_gain_bits": m_indist_all["info_gain_bits_vs_uniform"],
             },
-            loso_meta_path,
-        )
-        print("[S9-1] LOSO checkpointed cleanly!")
+            {
+                "level": "L2: Cross-Strategy LOSO (7-Fold Unseen Bot)",
+                "regime": "Unseen players + unseen bot strategy",
+                "n_units": "183 players (7 bots)",
+                "accuracy": m_loso_lgb_all["accuracy"],
+                "acc_ci_lo": m_loso_lgb_all["player_acc_ci95_lo"],
+                "acc_ci_hi": m_loso_lgb_all["player_acc_ci95_hi"],
+                "log_loss": m_loso_lgb_all["log_loss"],
+                "ll_ci_lo": m_loso_lgb_all["player_ll_ci95_lo"],
+                "ll_ci_hi": m_loso_lgb_all["player_ll_ci95_hi"],
+                "info_gain_bits": m_loso_lgb_all["info_gain_bits_vs_uniform"],
+            },
+            {
+                "level": "L3: Cross-Dataset Zero-Shot (Bot -> Human Dyads)",
+                "regime": "Unseen humans vs. real human opponents",
+                "n_units": "53 dyads (106 humans)",
+                "accuracy": float(zs_dyad_row["accuracy"]),
+                "acc_ci_lo": float(zs_dyad_row["player_acc_ci95_lo"]),
+                "acc_ci_hi": float(zs_dyad_row["player_acc_ci95_hi"]),
+                "log_loss": float(zs_dyad_row["log_loss"]),
+                "ll_ci_lo": float(zs_dyad_row["player_ll_ci95_lo"]),
+                "ll_ci_hi": float(zs_dyad_row["player_ll_ci95_hi"]),
+                "info_gain_bits": float(zs_dyad_row["info_gain_bits_vs_uniform"]),
+            },
+            {
+                "level": "L4: In-Domain Human-vs-Human (5-Fold Dyad-CV)",
+                "regime": "Trained & tested on real human dyads",
+                "n_units": "53 dyads (106 humans)",
+                "accuracy": float(in_dyad_row["accuracy"]),
+                "acc_ci_lo": float(in_dyad_row["player_acc_ci95_lo"]),
+                "acc_ci_hi": float(in_dyad_row["player_acc_ci95_hi"]),
+                "log_loss": float(in_dyad_row["log_loss"]),
+                "ll_ci_lo": float(in_dyad_row["player_ll_ci95_lo"]),
+                "ll_ci_hi": float(in_dyad_row["player_ll_ci95_hi"]),
+                "info_gain_bits": float(in_dyad_row["info_gain_bits_vs_uniform"]),
+            },
+        ]
+    )
+    gen_hier.to_csv(res_dir / "s9_generalization_hierarchy.csv", index=False)
 
-    if args.part == "loso":
-        return
+    save_json(
+        {
+            "lgbm_z3": m_loso_lgb_all,
+            "lr_z3": m_loso_lr_all,
+            "causal_gru": m_loso_gru_all,
+            "online_vmm": m_ovmm_all,
+            "online_freq": m_freq_all,
+            "significance_tests": loso_sigs,
+        },
+        loso_meta_path,
+    )
+    print("[S9-1] LOSO checkpointed cleanly!")
+    return True
 
-    with open(loso_meta_path, "r", encoding="utf-8") as f:
-        loso_overall_loaded = json.load(f)
 
-    # =========================================================================
-    # S9-2: OPPONENT COMPLEXITY MODERATION OF THE PREDICTABILITY PARADOX
-    # =========================================================================
+def run_complexity_moderation(
+    eda_p: pd.DataFrame,
+    s4_pm_oof: pd.DataFrame,
+    s5_clust: pd.DataFrame,
+    seed: int,
+    res_dir: Path,
+) -> dict:
+    """[S9-2] Opponent complexity moderation of the Predictability Paradox (HC3 OLS + Freedman-Lane)."""
     print("\n=== [S9-2] Opponent Complexity Moderation of the Predictability Paradox (Corrected Inner-ES OOF) ===")
     mod_df = eda_p[["player_id", "bot_strategy", "win_rate", "h_marginal", "mi_both", "win_stay", "loss_stay"]].merge(
         s4_pm_oof[["player_id", "accuracy", "log_loss"]].rename(columns={"accuracy": "oof_ml_acc", "log_loss": "oof_ml_ll"}),
@@ -512,20 +481,9 @@ def main() -> None:
         how="inner",
     ).merge(s5_clust[["player_id", "cluster_id"]], on="player_id", how="left")
 
-    tier_num_map = {
-        "prev_move_positive": 1,
-        "prev_move_negative": 1,
-        "opponent_prev_move_positive": 2,
-        "opponent_prev_move_nil": 2,
-        "win_nil_lose_positive": 3,
-        "win_positive_lose_negative": 3,
-        "outcome_transition_dual_dependency": 4,
-    }
-    tier_cat_map = {1: "Simple_L1L2", 2: "Simple_L1L2", 3: "Outcome_L3", 4: "Dual_L4"}
-    mod_df["tier_num"] = mod_df["bot_strategy"].map(tier_num_map)
-    mod_df["tier_cat"] = mod_df["tier_num"].map(tier_cat_map)
+    mod_df["tier_num"] = mod_df["bot_strategy"].map(TIER_NUM_MAP)
+    mod_df["tier_cat"] = mod_df["tier_num"].map(TIER_CAT_MAP)
 
-    # Overall & Within-strategy demeaned correlations
     overall_corr = _corr_boot_perm(mod_df["win_rate"].values, mod_df["oof_ml_acc"].values, seed=seed)
     mod_df["win_dm"] = mod_df["win_rate"] - mod_df.groupby("bot_strategy")["win_rate"].transform("mean")
     mod_df["acc_dm"] = mod_df["oof_ml_acc"] - mod_df.groupby("bot_strategy")["oof_ml_acc"].transform("mean")
@@ -540,18 +498,16 @@ def main() -> None:
         f"Spearman rho={within_corr['spearman_rho']:.4f} (perm p={within_corr['perm_p']:.2e})"
     )
 
-    # Stratified per-strategy correlations (with Holm-Bonferroni correction across 7 strategies!)
     strat_corr_rows = []
     for i, b in enumerate(BOT_STRATEGY_ORDER):
         sub = mod_df[mod_df["bot_strategy"] == b]
         c_all = _corr_boot_perm(sub["win_rate"].values, sub["oof_ml_acc"].values, seed=seed + 10 + i)
-        # Sensitivity check excluding Rigid Perseverators (cluster 1)
         sub_no_c1 = sub[sub["cluster_id"] != 1]
         r_no_c1 = float(stats.pearsonr(sub_no_c1["win_rate"], sub_no_c1["oof_ml_acc"])[0]) if len(sub_no_c1) >= 5 else np.nan
         strat_corr_rows.append(
             {
                 "bot_strategy": b,
-                "tier_num": tier_num_map[b],
+                "tier_num": TIER_NUM_MAP[b],
                 "win_rate_mean": float(sub["win_rate"].mean()),
                 "win_rate_std": float(sub["win_rate"].std(ddof=1)),
                 "ml_acc_mean": float(sub["oof_ml_acc"].mean()),
@@ -571,17 +527,14 @@ def main() -> None:
         .to_string(index=False)
     )
 
-    # Formal HC3-robust OLS moderation regressions
     mod_df["win_c"] = mod_df["win_rate"] - mod_df["win_rate"].mean()
     mod_df["tier_c"] = mod_df["tier_num"] - mod_df["tier_num"].mean()
     ols_cont = smf.ols("oof_ml_acc ~ win_c * tier_c", data=mod_df).fit(cov_type="HC3")
     ols_cat = smf.ols("oof_ml_acc ~ win_c * C(tier_cat, Treatment(reference='Simple_L1L2'))", data=mod_df).fit(cov_type="HC3")
     ols_no_c1 = smf.ols("oof_ml_acc ~ win_c * tier_c", data=mod_df[mod_df["cluster_id"] != 1]).fit(cov_type="HC3")
 
-    # Permutation test on continuous interaction term beta_3 (win_c:tier_c)
     rng_m = np.random.default_rng(seed + 99)
     obs_b3 = float(ols_cont.params["win_c:tier_c"])
-    # Freedman-Lane residual permutation under reduced additive model
     ols_red = smf.ols("oof_ml_acc ~ win_c + tier_c", data=mod_df).fit()
     yhat_red = ols_red.fittedvalues.values
     resid_red = ols_red.resid.values
@@ -603,12 +556,51 @@ def main() -> None:
         f"win_c:tier_c = {ols_no_c1.params['win_c:tier_c']:+.4f} (HC3 p={ols_no_c1.pvalues['win_c:tier_c']:.4e})"
     )
 
-    # =========================================================================
-    # S9-3: STRENGTHENED RANDOMNESS & TEMPORAL-DEPENDENCY CONTROL EXPERIMENTS
-    # =========================================================================
+    return {
+        "overall_corr": overall_corr,
+        "within_strategy_demeaned_corr": within_corr,
+        "ols_continuous": {
+            "params": {k: float(v) for k, v in ols_cont.params.items()},
+            "bse_hc3": {k: float(v) for k, v in ols_cont.bse.items()},
+            "pvalues_hc3": {k: float(v) for k, v in ols_cont.pvalues.items()},
+            "rsquared": float(ols_cont.rsquared),
+            "freedman_lane_perm_p_interaction": p_perm_b3,
+        },
+        "ols_categorical": {
+            "params": {k: float(v) for k, v in ols_cat.params.items()},
+            "pvalues_hc3": {k: float(v) for k, v in ols_cat.pvalues.items()},
+            "rsquared": float(ols_cat.rsquared),
+        },
+        "ols_excl_cluster1": {
+            "n": int((mod_df["cluster_id"] != 1).sum()),
+            "params": {k: float(v) for k, v in ols_no_c1.params.items()},
+            "pvalues_hc3": {k: float(v) for k, v in ols_no_c1.pvalues.items()},
+        },
+    }
+
+
+def run_strengthened_controls_and_decomp(
+    trials: pd.DataFrame,
+    abs_df: pd.DataFrame,
+    z3_df: pd.DataFrame,
+    splits: pd.DataFrame,
+    dyad_z3: pd.DataFrame,
+    dyad_splits: pd.DataFrame,
+    z3_feat_cols: list[str],
+    lgb_z3_params: dict,
+    analysis_cfg: dict,
+    min_round: int,
+    seed: int,
+    proc_dir: Path,
+    res_dir: Path,
+    preds_dir: Path,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """[S9-3] Repeated shuffling (R=10), fresh retrain controls (R=5), & regime signal decomposition."""
     print("\n=== [S9-3] Strengthened Randomness & Temporal-Dependency Controls ===")
     lgb_z3_trained = joblib.load(ROOT / "models/lgbm_z3_tuned.joblib")
-    splits_m = abs_df.merge(splits[["player_id", "split"]], on="player_id", how="left")
+    test_shuffle_reps = int(analysis_cfg.get("test_shuffle_reps", 10))
+    retrain_reps = int(analysis_cfg.get("retrain_control_reps", 5))
+
     test_pids = sorted(splits.loc[splits["split"] == "test", "player_id"].unique())
     test_trials = trials.loc[trials["player_id"].isin(test_pids)].sort_values(["player_id", "round_index"]).reset_index(drop=True)
 
@@ -632,8 +624,7 @@ def main() -> None:
         return df_s
 
     ctrl_rows = []
-    # (A) Repeated Test-Only Shuffling (R=10 seeds)
-    for rep in range(10):
+    for rep in range(test_shuffle_reps):
         st = build_surrogate(test_trials, "time_shuffled", seed + 1000 + rep)
         sa, _ = build_causal_features(st, window=10, alpha=1.0)
         sz, _ = build_z3_equivariant_features(sa, window=10)
@@ -648,9 +639,8 @@ def main() -> None:
         ctrl_rows.append({"experiment": "TestOnly_Shuffled_PretrainedLGBM", "rep": rep, "accuracy": m_l["accuracy"], "log_loss": m_l["log_loss"], "brier": m_l["brier_score"]})
         ctrl_rows.append({"experiment": "TestOnly_Shuffled_OnlineFreq", "rep": rep, "accuracy": m_f["accuracy"], "log_loss": m_f["log_loss"], "brier": m_f["brier_score"]})
 
-    # (B) Fresh Re-Training from Scratch on Shuffled (R=5) & Uniform IID (R=5) Full Datasets!
     for mode, label in [("time_shuffled", "Retrained_On_TimeShuffled"), ("uniform_iid", "Retrained_On_UniformIID")]:
-        for rep in range(5):
+        for rep in range(retrain_reps):
             st_all = build_surrogate(trials, mode, seed + 2000 + rep + (100 if mode == "uniform_iid" else 0))
             sa, _ = build_causal_features(st_all, window=10, alpha=1.0)
             sz, _ = build_z3_equivariant_features(sa, window=10)
@@ -688,20 +678,16 @@ def main() -> None:
     print("\n--- Strengthened Surrogate & Retraining Control Summary ---")
     print(ctrl_summ.round(4).to_string(index=False))
 
-    # (C) Regime-Stratified Decomposition: Marginal vs Own-Only (G1) vs Own+Outcome (G1+G3) vs Full Interactive
-    # Computed via 5-fold strict inner-ES CV across ALL 183 players AND ALL 53 Human-vs-Human dyads!
     print("\n--- Regime-Stratified Signal Decomposition (Own-Only vs Own+Outcome vs Full) ---")
     z3_grp = {k: [] for k in ["G1_own", "G2a_opp_raw", "G2b_tom_causal", "G3_outcome", "G4_temporal", "G5_rt"]}
     for c in z3_feat_cols:
         z3_grp[_z3_group_of(c)].append(c)
-
     feat_sets = {
         "G1_OwnOnly": z3_grp["G1_own"],
         "G1G3_OwnOutcome": z3_grp["G1_own"] + z3_grp["G3_outcome"],
         "Full_Interactive": z3_feat_cols,
     }
 
-    # Primary 5-fold strict inner-ES CV per feature set
     pt = splits[["player_id", "bot_strategy"]].drop_duplicates().sort_values("player_id").reset_index(drop=True)
     skf5 = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
     pt["fold"] = -1
@@ -731,7 +717,6 @@ def main() -> None:
             oof_p[va_m.values] = z3_probs_to_absolute_probs(pr, z3_all.loc[va_m, "ref_move"].values.astype(int))
         oof_by_fset[fname] = oof_p[em_all.values]
 
-    # Also Dyads 5-fold strict inner-ES CV per feature set!
     ug = np.sort(dyad_splits["game_id"].unique())
     gf = {g: i % 5 for i, g in enumerate(ug)}
     d_fa = dyad_z3["game_id"].map(gf).values
@@ -754,7 +739,7 @@ def main() -> None:
         dyad_oof_by_fset[fname] = doof[d_em.values]
 
     sub_primary = z3_all.loc[em_all].reset_index(drop=True)
-    sub_primary["regime"] = sub_primary["bot_strategy"].map(lambda s: tier_cat_map[tier_num_map[s]])
+    sub_primary["regime"] = sub_primary["bot_strategy"].map(lambda s: TIER_CAT_MAP[TIER_NUM_MAP[s]])
     freq_primary = abs_df.loc[em_all, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
 
     decomp_rows = []
@@ -770,7 +755,6 @@ def main() -> None:
             row[f"{fname}_ll"] = me["log_loss"]
         decomp_rows.append(row)
 
-    # Dyads row
     dyad_abs = pd.read_parquet(proc_dir / "dyads_features_w10.parquet")
     d_freq = dyad_abs.loc[d_em, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
     dy_y = dyad_z3.loc[d_em, "human_move"].values.astype(int)
@@ -786,10 +770,18 @@ def main() -> None:
     decomp_df = pd.DataFrame(decomp_rows)
     decomp_df.to_csv(res_dir / "s9_regime_signal_decomposition.csv", index=False)
     print(decomp_df.round(4).to_string(index=False))
+    return ctrl_summ, decomp_df
 
-    # =========================================================================
-    # S9-4: CRITICAL RE-EXAMINATION OF BEHAVIORAL REGIME SHIFTS (MATCHED DiD)
-    # =========================================================================
+
+def run_matched_did_and_survey(
+    trials: pd.DataFrame,
+    s5_aha_cp: pd.DataFrame,
+    player_meta: pd.DataFrame,
+    n_bootstrap: int,
+    seed: int,
+    preds_dir: Path,
+) -> dict:
+    """[S9-4] Round-matched Difference-in-Differences for behavioral regime shifts + survey validation."""
     print("\n=== [S9-4] Behavioral Regime Shifts: Round-Matched DiD & External Survey Validation ===")
     with np.load(preds_dir / "s4_nested_oof.npz") as oof:
         oof_df = pd.DataFrame({
@@ -802,14 +794,12 @@ def main() -> None:
         raise ValueError("Nested predictions and trial keys do not match")
     full_t["log_rt"] = np.log1p(full_t["player_rt"].clip(50, 15000))
     full_t["log_rt_c"] = full_t["log_rt"] - full_t.groupby("player_id")["log_rt"].transform("median")
-    n_bootstrap = cfg["evaluation"]["bootstrap_resamples"]
+
     did_results = matched_did(full_t, s5_aha_cp, seed + 555, n_bootstrap)
     shift = s5_aha_cp["is_aha_player"]
     for name, row in did_results.items():
-        print(f"  [DiD] {name}: {row['did_shift_minus_ctrl']:+.4f} "
-              f"95% CI [{row['ci95_lo']:+.4f}, {row['ci95_hi']:+.4f}]")
+        print(f"  [DiD] {name}: {row['did_shift_minus_ctrl']:+.4f} 95% CI [{row['ci95_lo']:+.4f}, {row['ci95_hi']:+.4f}]")
 
-    # Survey ratings are separate, unpaired group comparisons.
     surv_cmp = s5_aha_cp[["player_id", "is_aha_player", "tau_round", "win_jump"]].merge(
         player_meta[["player_id", "survey_q0", "survey_q1", "survey_q2", "survey_q3", "survey_q4"]],
         on="player_id",
@@ -819,7 +809,7 @@ def main() -> None:
     for q in ["survey_q0", "survey_q1", "survey_q2", "survey_q3", "survey_q4"]:
         a = surv_cmp.loc[surv_cmp["is_aha_player"], q].dropna().values
         b = surv_cmp.loc[~surv_cmp["is_aha_player"], q].dropna().values
-        u_s, u_p = stats.mannwhitneyu(a, b, alternative="two-sided")
+        _, u_p = stats.mannwhitneyu(a, b, alternative="two-sided")
         survey_did[q] = {
             "shift_n": int(len(a)),
             "ctrl_n": int(len(b)),
@@ -829,44 +819,92 @@ def main() -> None:
         }
         print(f"  [Survey] {q}: Shift={a.mean():.3f} (n={len(a)}) vs NonShift={b.mean():.3f} (n={len(b)}), MW p={u_p:.4e}")
 
+    return {
+        "n_shift": int(shift.sum()),
+        "n_ctrl": int((~shift).sum()),
+        "median_tau": float(s5_aha_cp.loc[shift, "tau_round"].median()),
+        "matching": "all_control_by_shift_pairs",
+        "prediction_source": "s4_nested_oof",
+        "bootstrap_resamples": n_bootstrap,
+        "did_tests": did_results,
+        "survey_validation": survey_did,
+    }
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Step 6: Generalization & Scientific Deepening Studies.")
+    parser.add_argument("--part", choices=["loso", "rest", "all"], default="all")
+    parser.add_argument("--loso-range", type=str, default="0:7", help="Fold slice start:end (default 0:7); only explicit partial slices reuse cached folds.")
+    args = parser.parse_args()
+
+    with open(ROOT / "configs/experiment_config.yaml", "r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+
+    seed = int(cfg["project"]["random_seed"])
+    n_jobs = int(cfg["training"]["n_jobs"])
+    min_round = int(cfg["splits"]["primary_eval_min_round"])
+    analysis_cfg = cfg.get("analysis", {})
+    proc_dir = ROOT / cfg["data"]["processed_dir"]
+    res_dir = ROOT / "results"
+    preds_dir = res_dir / "preds"
+
+    trials = pd.read_parquet(proc_dir / "primary_trials.parquet")
+    abs_df = pd.read_parquet(proc_dir / "primary_features_w10.parquet")
+    z3_df = pd.read_parquet(proc_dir / "primary_features_z3_w10.parquet")
+    splits = pd.read_csv(proc_dir / "primary_splits.csv")
+    player_meta = pd.read_csv(proc_dir / "primary_players.csv")
+
+    dyad_z3 = pd.read_parquet(proc_dir / "dyads_features_z3_w10.parquet")
+    dyad_splits = pd.read_csv(proc_dir / "dyads_splits.csv")
+
+    eda_p = pd.read_csv(res_dir / "s1_player_eda_primary.csv")
+    s4_bot_oof = pd.read_csv(res_dir / "s4_all183_by_bot_strategy.csv")
+    s4_pm_oof = pd.read_csv(res_dir / "s4_all183_player_oof_metrics.csv")
+    s4_dyad_val = pd.read_csv(res_dir / "s4_dyads_external_validation.csv")
+    s5_clust = pd.read_csv(res_dir / "s5_player_clusters.csv")
+    s5_aha_cp = pd.read_csv(res_dir / "s5_aha_changepoints.csv")
+
+    with open(res_dir / "s1_data_audit_and_features.json", "r", encoding="utf-8") as f:
+        s1_meta = json.load(f)
+    with open(res_dir / "s3_tuning_and_ensemble_meta.json", "r", encoding="utf-8") as f:
+        s3_meta = json.load(f)
+
+    z3_feat_cols = s1_meta["z3_feature_names"]
+    lgb_z3_params = dict(s3_meta["best_hyperparams"]["LightGBM_Z3"])
+
+    if args.part in ("loso", "all"):
+        done_all = run_loso_and_hierarchy(
+            trials, abs_df, z3_df, splits, s4_bot_oof, s4_pm_oof, s4_dyad_val,
+            z3_feat_cols, args.loso_range, cfg, min_round, seed, n_jobs, res_dir, preds_dir,
+        )
+        if not done_all or args.part == "loso":
+            return
+
+    with open(res_dir / "s9_loso_meta.json", "r", encoding="utf-8") as f:
+        loso_overall_loaded = json.load(f)
+
+    moderation_meta = run_complexity_moderation(eda_p, s4_pm_oof, s5_clust, seed, res_dir)
+    run_strengthened_controls_and_decomp(
+        trials, abs_df, z3_df, splits, dyad_z3, dyad_splits,
+        z3_feat_cols, lgb_z3_params, analysis_cfg, min_round, seed, proc_dir, res_dir, preds_dir,
+    )
+    did_meta = run_matched_did_and_survey(
+        trials, s5_aha_cp, player_meta,
+        n_bootstrap=int(cfg["evaluation"]["bootstrap_resamples"]),
+        seed=seed, preds_dir=preds_dir,
+    )
+
     save_json(
         {
             "loso_overall": loso_overall_loaded,
-            "moderation": {
-                "overall_corr": overall_corr,
-                "within_strategy_demeaned_corr": within_corr,
-                "ols_continuous": {
-                    "params": {k: float(v) for k, v in ols_cont.params.items()},
-                    "bse_hc3": {k: float(v) for k, v in ols_cont.bse.items()},
-                    "pvalues_hc3": {k: float(v) for k, v in ols_cont.pvalues.items()},
-                    "rsquared": float(ols_cont.rsquared),
-                    "freedman_lane_perm_p_interaction": p_perm_b3,
-                },
-                "ols_categorical": {
-                    "params": {k: float(v) for k, v in ols_cat.params.items()},
-                    "pvalues_hc3": {k: float(v) for k, v in ols_cat.pvalues.items()},
-                    "rsquared": float(ols_cat.rsquared),
-                },
-                "ols_excl_cluster1": {
-                    "n": int((mod_df["cluster_id"] != 1).sum()),
-                    "params": {k: float(v) for k, v in ols_no_c1.params.items()},
-                    "pvalues_hc3": {k: float(v) for k, v in ols_no_c1.pvalues.items()},
-                },
-            },
-            "behavioral_regime_shift_did": {
-                "n_shift": int(shift.sum()),
-                "n_ctrl": int((~shift).sum()),
-                "median_tau": float(s5_aha_cp.loc[shift, "tau_round"].median()),
-                "matching": "all_control_by_shift_pairs",
-                "prediction_source": "s4_nested_oof",
-                "bootstrap_resamples": n_bootstrap,
-                "did_tests": did_results,
-                "survey_validation": survey_did,
-            },
+            "moderation": moderation_meta,
+            "behavioral_regime_shift_did": did_meta,
         },
         res_dir / "s9_deepening_summary.json",
     )
-    print("\n[S9] All 4 targeted deepening studies completed successfully!")
+    print("\n[Step 6] All 4 targeted deepening studies completed successfully!")
 
 
 if __name__ == "__main__":

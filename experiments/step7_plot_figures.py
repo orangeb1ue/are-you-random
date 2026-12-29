@@ -1,10 +1,14 @@
-"""Step 7: Generate All 13 Publication-Grade Academic Figures (fig01-fig13, PNG + SVG).
+"""Step 7: Publication Figure Suite (fig01–fig13) with Individual Figure Functions & CLI.
 
-Unifies core study figures (fig01-fig11) and deepening study figures (fig12-fig13)
-behind a single CLI:
-  python experiments/step7_plot_figures.py --group all
+Every figure lives in its own named function (`plot_fig01_*` .. `plot_fig13_*`) and is
+registered in `FIGURE_SPECS` along with its exact input result files.
+
+Examples:
+  python experiments/step7_plot_figures.py --list
+  python experiments/step7_plot_figures.py --fig fig04 fig10
   python experiments/step7_plot_figures.py --group core
   python experiments/step7_plot_figures.py --group deepening
+  python experiments/step7_plot_figures.py --group all
 """
 
 from __future__ import annotations
@@ -12,63 +16,88 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 from sklearn.metrics import confusion_matrix
 
 from src.data_loader import BOT_STRATEGY_ORDER
 from src.metrics import calibration_curve_data
-from src.viz_style import BOT_SHORT_ZH, PALETTE, save_figure, setup_publication_style
+
+plt = None
+sns = None
+BOT_SHORT_ZH: dict = {}
+PALETTE: dict = {}
+save_figure = None
+setup_publication_style = None
 
 
-def generate_core_figures() -> None:
-    """Generate fig01 through fig11 from Steps 1-5 results."""
-    setup_publication_style()
-    res_dir = ROOT / "results"
-    preds_dir = res_dir / "preds"
-    proc_dir = ROOT / "data/processed"
-    fig_dir = ROOT / "figures"
-    fig_dir.mkdir(parents=True, exist_ok=True)
+def _ensure_plotting_deps() -> None:
+    global plt, sns, BOT_SHORT_ZH, PALETTE, save_figure, setup_publication_style
+    if plt is None:
+        import matplotlib.pyplot as _plt
+        import seaborn as _sns
+        from src.viz_style import (
+            BOT_SHORT_ZH as _BOT_SHORT_ZH,
+            PALETTE as _PALETTE,
+            save_figure as _save_figure,
+            setup_publication_style as _setup_publication_style,
+        )
 
-    # Load all structured experiment results
-    eda_p = pd.read_csv(res_dir / "s1_player_eda_primary.csv")
-    eda_d = pd.read_csv(res_dir / "s1_player_eda_dyads.csv")
-    s2_df = pd.read_csv(res_dir / "s2_baseline_and_default_ml.csv")
-    s3_df = pd.read_csv(res_dir / "s3_tuned_ml_and_dl.csv")
-    null_df = pd.read_csv(res_dir / "s4_null_controls.csv")
-    win_df = pd.read_csv(res_dir / "s4_window_sweep.csv")
-    abl_df = pd.read_csv(res_dir / "s4_feature_ablations.csv")
-    bot_oof_df = pd.read_csv(res_dir / "s4_all183_by_bot_strategy.csv")
-    all183_pm = pd.read_csv(res_dir / "s4_all183_player_oof_metrics.csv")
-    dyads_val_df = pd.read_csv(res_dir / "s4_dyads_external_validation.csv")
-    se_df = pd.read_csv(res_dir / "s5_z3_sample_efficiency.csv")
-    online_traj = pd.read_csv(res_dir / "s5_online_adaptation_trajectory.csv")
-    aha_aligned = pd.read_csv(res_dir / "s5_aha_aligned_trajectories.csv")
-    it_df = pd.read_csv(res_dir / "s5_info_theory_vs_ml_primary.csv")
-    clust_df = pd.read_csv(res_dir / "s5_player_clusters.csv")
-    clust_summ = pd.read_csv(res_dir / "s5_cluster_summary.csv")
-    shap_imp = pd.read_csv(res_dir / "s5_shap_global_importance.csv")
-    shap_grp = pd.read_csv(res_dir / "s5_shap_group_shares.csv")
-    lr_tune = pd.read_csv(res_dir / "s3_tune_lr_z3.csv")
-    opt_lgb = pd.read_csv(res_dir / "s3_optuna_lgbm_z3.csv")
-    opt_xgb = pd.read_csv(res_dir / "s3_optuna_xgb_z3.csv")
+        plt = _plt
+        sns = _sns
+        BOT_SHORT_ZH = _BOT_SHORT_ZH
+        PALETTE = _PALETTE
+        save_figure = _save_figure
+        setup_publication_style = _setup_publication_style
 
-    with open(res_dir / "s3_dl_histories.json", "r", encoding="utf-8") as f:
-        dl_hist = json.load(f)
-    with open(res_dir / "s5_innovations_summary.json", "r", encoding="utf-8") as f:
-        s5_meta = json.load(f)
 
-    # =========================================================================
-    # FIG 01: HUMAN BEHAVIOR LANDSCAPE (MARGINAL ILLUSION + WSLS + ENTROPY)
-    # =========================================================================
+class FigureContext:
+    """Lazy cached loader for result CSVs/JSONs shared across figure functions."""
+
+    def __init__(self, root: Path = ROOT):
+        self.root = root
+        self.res_dir = root / "results"
+        self.preds_dir = self.res_dir / "preds"
+        self.proc_dir = root / "data" / "processed"
+        self.fig_dir = root / "figures"
+        self.fig_dir.mkdir(parents=True, exist_ok=True)
+        self._cache: dict[str, object] = {}
+
+    def csv(self, name: str) -> pd.DataFrame:
+        if name not in self._cache:
+            self._cache[name] = pd.read_csv(self.res_dir / name)
+        return self._cache[name]  # type: ignore[return-value]
+
+    def json(self, name: str) -> dict:
+        if name not in self._cache:
+            with open(self.res_dir / name, "r", encoding="utf-8") as f:
+                self._cache[name] = json.load(f)
+        return self._cache[name]  # type: ignore[return-value]
+
+
+@dataclass(frozen=True)
+class FigureSpec:
+    fig_id: str
+    stem: str
+    group: str
+    title: str
+    inputs: tuple[str, ...]
+    plot_fn: Callable[[FigureContext], None]
+
+
+def plot_fig01_behavior_landscape(ctx: FigureContext) -> None:
+    """Generate `fig01_behavior_landscape`: Human behavior landscape: marginal illusion, WSLS & entropy."""
+    fig_dir = ctx.fig_dir
+    eda_p = ctx.csv("s1_player_eda_primary.csv")
+    eda_d = ctx.csv("s1_player_eda_dyads.csv")
     print("Generating fig01_behavior_landscape...")
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6))
 
@@ -141,10 +170,12 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig01_behavior_landscape")
 
-    # =========================================================================
-    # FIG 02: MASTER MODEL BENCHMARK (ACCURACY + LOG LOSS + 95% CLUSTER CI)
-    # =========================================================================
-    print("Generating fig02_model_benchmark...")
+
+def _load_combined_leaderboard(ctx: FigureContext) -> pd.DataFrame:
+    """Merge S2 (19 models) + S3 (15 models) + Fixed-Share (#35) into the full 35-model table."""
+    s2_df = ctx.csv("s2_baseline_and_default_ml.csv")
+    s3_df = ctx.csv("s3_tuned_ml_and_dl.csv")
+    s5_meta = ctx.json("s5_innovations_summary.json")
     fs_m = s5_meta["fixed_share_test_metrics"]
     fs_row = pd.DataFrame(
         [
@@ -163,7 +194,14 @@ def generate_core_figures() -> None:
             }
         ]
     )
-    comb = pd.concat([s2_df, s3_df, fs_row], ignore_index=True)
+    return pd.concat([s2_df, s3_df, fs_row], ignore_index=True)
+
+
+def plot_fig02_model_benchmark(ctx: FigureContext) -> None:
+    """Generate `fig02_model_benchmark`: Master 35-model benchmark (accuracy, log loss & 95% cluster CI)."""
+    fig_dir = ctx.fig_dir
+    print("Generating fig02_model_benchmark...")
+    comb = _load_combined_leaderboard(ctx)
 
     selected_models = [
         "Uniform Random",
@@ -265,9 +303,12 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig02_model_benchmark")
 
-    # =========================================================================
-    # FIG 03: Z3-EQUIVARIANCE INNOVATION (ACROSS ARCHITECTURES + SAMPLE EFFICIENCY)
-    # =========================================================================
+
+def plot_fig03_z3_equivariance_innovation(ctx: FigureContext) -> None:
+    """Generate `fig03_z3_equivariance_innovation`: Z3 cyclic equivariance across architectures & sample efficiency."""
+    fig_dir = ctx.fig_dir
+    se_df = ctx.csv("s5_z3_sample_efficiency.csv")
+    comb = _load_combined_leaderboard(ctx)
     print("Generating fig03_z3_equivariance_innovation...")
     pairs = [
         ("Logistic\nRegression", "LogisticRegression (Default)", "LogisticRegression (Z3-Equiv Default)"),
@@ -332,9 +373,14 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig03_z3_equivariance_innovation")
 
-    # =========================================================================
-    # FIG 04: OPTUNA TUNING, REGULARIZATION SENSITIVITY & DL CONVERGENCE
-    # =========================================================================
+
+def plot_fig04_optuna_and_dl_convergence(ctx: FigureContext) -> None:
+    """Generate `fig04_optuna_and_dl_convergence`: Optuna hyperparameter optimization, L2 curve & DL convergence."""
+    fig_dir = ctx.fig_dir
+    lr_tune = ctx.csv("s3_tune_lr_z3.csv")
+    opt_lgb = ctx.csv("s3_optuna_lgbm_z3.csv")
+    opt_xgb = ctx.csv("s3_optuna_xgb_z3.csv")
+    dl_hist = ctx.json("s3_dl_histories.json")
     print("Generating fig04_optuna_and_dl_convergence...")
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.5))
 
@@ -381,9 +427,13 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig04_optuna_and_dl_convergence")
 
-    # =========================================================================
-    # FIG 05: NULL CONTROLS, MEMORY WINDOW SWEEP & FEATURE ABLATIONS
-    # =========================================================================
+
+def plot_fig05_null_controls_and_ablations(ctx: FigureContext) -> None:
+    """Generate `fig05_null_controls_and_ablations`: Null controls, memory window sweep & feature-group ablations."""
+    fig_dir = ctx.fig_dir
+    null_df = ctx.csv("s4_null_controls.csv")
+    win_df = ctx.csv("s4_window_sweep.csv")
+    abl_df = ctx.csv("s4_feature_ablations.csv")
     print("Generating fig05_null_controls_and_ablations...")
     fig, axes = plt.subplots(1, 3, figsize=(16.0, 4.9))
 
@@ -453,9 +503,15 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig05_null_controls_and_ablations")
 
-    # =========================================================================
-    # FIG 06: RATIONAL PREDICTABILITY PARADOX & EXTERNAL H-VS-H VALIDATION
-    # =========================================================================
+
+def plot_fig06_rational_predictability_paradox(ctx: FigureContext) -> None:
+    """Generate `fig06_rational_predictability_paradox`: Rational predictability paradox & Human-vs-Human external validation."""
+    fig_dir = ctx.fig_dir
+    eda_p = ctx.csv("s1_player_eda_primary.csv")
+    bot_oof_df = ctx.csv("s4_all183_by_bot_strategy.csv")
+    all183_pm = ctx.csv("s4_all183_player_oof_metrics.csv")
+    dyads_val_df = ctx.csv("s4_dyads_external_validation.csv")
+    s5_meta = ctx.json("s5_innovations_summary.json")
     print("Generating fig06_rational_predictability_paradox...")
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 5.2))
 
@@ -543,9 +599,12 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig06_rational_predictability_paradox")
 
-    # =========================================================================
-    # FIG 07: AHA! MOMENT INSIGHT CHANGEPOINT ALIGNED TRAJECTORIES
-    # =========================================================================
+
+def plot_fig07_aha_changepoint_dynamics(ctx: FigureContext) -> None:
+    """Generate `fig07_aha_changepoint_dynamics`: Aha! moment insight changepoint aligned trajectories."""
+    fig_dir = ctx.fig_dir
+    aha_aligned = ctx.csv("s5_aha_aligned_trajectories.csv")
+    s5_meta = ctx.json("s5_innovations_summary.json")
     print("Generating fig07_aha_changepoint_dynamics...")
     if len(aha_aligned) > 0:
         aha_grp = aha_aligned.groupby("rel_round").agg(
@@ -595,9 +654,11 @@ def generate_core_figures() -> None:
         plt.tight_layout()
         save_figure(fig, fig_dir, "fig07_aha_changepoint_dynamics")
 
-    # =========================================================================
-    # FIG 08: ONLINE ADAPTIVE META-PREDICTOR (COLD->WARM START & WEIGHTS)
-    # =========================================================================
+
+def plot_fig08_online_adaptation_meta(ctx: FigureContext) -> None:
+    """Generate `fig08_online_adaptation_meta`: Fixed-Share online adaptive meta-predictor & expert weight evolution."""
+    fig_dir = ctx.fig_dir
+    online_traj = ctx.csv("s5_online_adaptation_trajectory.csv")
     print("Generating fig08_online_adaptation_meta...")
     fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.9))
     rm = online_traj["round_mid"].values
@@ -641,9 +702,13 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig08_online_adaptation_meta")
 
-    # =========================================================================
-    # FIG 09: INFORMATION THEORY BOUNDS, CALIBRATION & CONFUSION MATRIX
-    # =========================================================================
+
+def plot_fig09_info_theory_and_calibration(ctx: FigureContext) -> None:
+    """Generate `fig09_info_theory_and_calibration`: Information theory entropy bounds, calibration & confusion matrix."""
+    preds_dir = ctx.preds_dir
+    proc_dir = ctx.proc_dir
+    fig_dir = ctx.fig_dir
+    it_df = ctx.csv("s5_info_theory_vs_ml_primary.csv")
     print("Generating fig09_info_theory_and_calibration...")
     s2_te = np.load(preds_dir / "s2_test_probs.npz")
     s3_te = np.load(preds_dir / "s3_test_probs.npz")
@@ -714,9 +779,13 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig09_info_theory_and_calibration")
 
-    # =========================================================================
-    # FIG 10: UNSUPERVISED PLAYER PHENOTYPING + POST-HOC SURVEY VALIDATION
-    # =========================================================================
+
+def plot_fig10_player_phenotyping_and_survey(ctx: FigureContext) -> None:
+    """Generate `fig10_player_phenotyping_and_survey`: Unsupervised K=3 player phenotyping clusters & Survey Q4 validation."""
+    fig_dir = ctx.fig_dir
+    clust_df = ctx.csv("s5_player_clusters.csv")
+    clust_summ = ctx.csv("s5_cluster_summary.csv")
+    s5_meta = ctx.json("s5_innovations_summary.json")
     print("Generating fig10_player_phenotyping_and_survey...")
     c_names = {
         0: "群体0：理性策略剥削型",
@@ -777,9 +846,13 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig10_player_phenotyping_and_survey")
 
-    # =========================================================================
-    # FIG 11: SHAP GLOBAL & LOCAL INTERPRETABILITY
-    # =========================================================================
+
+def plot_fig11_shap_interpretability(ctx: FigureContext) -> None:
+    """Generate `fig11_shap_interpretability`: Exact TreeSHAP global feature/group attribution & local cases."""
+    fig_dir = ctx.fig_dir
+    shap_imp = ctx.csv("s5_shap_global_importance.csv")
+    shap_grp = ctx.csv("s5_shap_group_shares.csv")
+    s5_meta = ctx.json("s5_innovations_summary.json")
     print("Generating fig11_shap_interpretability...")
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.4))
 
@@ -837,29 +910,14 @@ def generate_core_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig11_shap_interpretability")
 
-    print(f"\n[S6] Successfully generated 11 publication-grade figures (PNG + PDF + SVG) in {fig_dir}!")
 
-
-def generate_deepening_figures() -> None:
-    """Generate fig12 and fig13 from Step 6 deepening results."""
-    setup_publication_style()
-    res_dir = ROOT / "results"
-    fig_dir = ROOT / "figures"
-    fig_dir.mkdir(parents=True, exist_ok=True)
-
-    loso_df = pd.read_csv(res_dir / "s9_loso_by_strategy.csv")
-    gen_df = pd.read_csv(res_dir / "s9_generalization_hierarchy.csv")
-    mod_df = pd.read_csv(res_dir / "s9_moderation_by_strategy.csv")
-    ctrl_df = pd.read_csv(res_dir / "s9_strengthened_controls_summary.csv")
-    dec_df = pd.read_csv(res_dir / "s9_regime_signal_decomposition.csv")
-    s3_df = pd.read_csv(res_dir / "s3_tuned_ml_and_dl.csv")
-
-    with open(res_dir / "s9_deepening_summary.json", "r", encoding="utf-8") as f:
-        s9 = json.load(f)
-
-    # =========================================================================
-    # FIG 12: LOSO CROSS-STRATEGY GENERALIZATION + COMPLEXITY MODERATION
-    # =========================================================================
+def plot_fig12_loso_and_moderation(ctx: FigureContext) -> None:
+    """Generate `fig12_loso_and_moderation`: 7-fold LOSO generalization hierarchy & complexity moderation."""
+    fig_dir = ctx.fig_dir
+    loso_df = ctx.csv("s9_loso_by_strategy.csv")
+    gen_df = ctx.csv("s9_generalization_hierarchy.csv")
+    mod_df = ctx.csv("s9_moderation_by_strategy.csv")
+    s9 = ctx.json("s9_deepening_summary.json")
     print("Generating fig12_loso_and_moderation...")
     fig, axes = plt.subplots(1, 3, figsize=(17.2, 5.4))
 
@@ -964,9 +1022,14 @@ def generate_deepening_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig12_loso_and_moderation")
 
-    # =========================================================================
-    # FIG 13: STRENGTHENED CONTROLS, SIGNAL DECOMPOSITION & MATCHED DiD
-    # =========================================================================
+
+def plot_fig13_controls_and_did(ctx: FigureContext) -> None:
+    """Generate `fig13_controls_and_did`: Retrained controls, regime signal decomposition & round-matched DiD."""
+    fig_dir = ctx.fig_dir
+    s3_df = ctx.csv("s3_tuned_ml_and_dl.csv")
+    ctrl_df = ctx.csv("s9_strengthened_controls_summary.csv")
+    dec_df = ctx.csv("s9_regime_signal_decomposition.csv")
+    s9 = ctx.json("s9_deepening_summary.json")
     print("Generating fig13_controls_and_did...")
     fig, axes = plt.subplots(1, 3, figsize=(17.2, 5.2))
 
@@ -1060,23 +1123,68 @@ def generate_deepening_figures() -> None:
     plt.tight_layout()
     save_figure(fig, fig_dir, "fig13_controls_and_did")
 
-    print(f"[S9-Viz] Successfully generated fig12 & fig13 in {fig_dir}!")
+
+FIGURE_SPECS: tuple[FigureSpec, ...] = (
+    FigureSpec("fig01", "fig01_behavior_landscape", "core", "Human behavior landscape: marginal illusion, WSLS & entropy", ('results/s1_player_eda_dyads.csv', 'results/s1_player_eda_primary.csv'), plot_fig01_behavior_landscape),
+    FigureSpec("fig02", "fig02_model_benchmark", "core", "Master 35-model benchmark (accuracy, log loss & 95% cluster CI)", ('results/s2_baseline_and_default_ml.csv', 'results/s3_tuned_ml_and_dl.csv', 'results/s5_innovations_summary.json'), plot_fig02_model_benchmark),
+    FigureSpec("fig03", "fig03_z3_equivariance_innovation", "core", "Z3 cyclic equivariance across architectures & sample efficiency", ('results/s2_baseline_and_default_ml.csv', 'results/s3_tuned_ml_and_dl.csv', 'results/s5_innovations_summary.json', 'results/s5_z3_sample_efficiency.csv'), plot_fig03_z3_equivariance_innovation),
+    FigureSpec("fig04", "fig04_optuna_and_dl_convergence", "core", "Optuna hyperparameter optimization, L2 curve & DL convergence", ('results/s3_dl_histories.json', 'results/s3_optuna_lgbm_z3.csv', 'results/s3_optuna_xgb_z3.csv', 'results/s3_tune_lr_z3.csv'), plot_fig04_optuna_and_dl_convergence),
+    FigureSpec("fig05", "fig05_null_controls_and_ablations", "core", "Null controls, memory window sweep & feature-group ablations", ('results/s4_feature_ablations.csv', 'results/s4_null_controls.csv', 'results/s4_window_sweep.csv'), plot_fig05_null_controls_and_ablations),
+    FigureSpec("fig06", "fig06_rational_predictability_paradox", "core", "Rational predictability paradox & Human-vs-Human external validation", ('results/s1_player_eda_primary.csv', 'results/s4_all183_by_bot_strategy.csv', 'results/s4_all183_player_oof_metrics.csv', 'results/s4_dyads_external_validation.csv', 'results/s5_innovations_summary.json'), plot_fig06_rational_predictability_paradox),
+    FigureSpec("fig07", "fig07_aha_changepoint_dynamics", "core", "Aha! moment insight changepoint aligned trajectories", ('results/s5_aha_aligned_trajectories.csv', 'results/s5_innovations_summary.json'), plot_fig07_aha_changepoint_dynamics),
+    FigureSpec("fig08", "fig08_online_adaptation_meta", "core", "Fixed-Share online adaptive meta-predictor & expert weight evolution", ('results/s5_online_adaptation_trajectory.csv',), plot_fig08_online_adaptation_meta),
+    FigureSpec("fig09", "fig09_info_theory_and_calibration", "core", "Information theory entropy bounds, calibration & confusion matrix", ('primary_features_w10.parquet', 'primary_splits.csv', 'results/s5_info_theory_vs_ml_primary.csv', 's2_test_probs.npz', 's3_test_probs.npz', 's5_fixed_share_test.npz'), plot_fig09_info_theory_and_calibration),
+    FigureSpec("fig10", "fig10_player_phenotyping_and_survey", "core", "Unsupervised K=3 player phenotyping clusters & Survey Q4 validation", ('results/s5_cluster_summary.csv', 'results/s5_innovations_summary.json', 'results/s5_player_clusters.csv'), plot_fig10_player_phenotyping_and_survey),
+    FigureSpec("fig11", "fig11_shap_interpretability", "core", "Exact TreeSHAP global feature/group attribution & local cases", ('results/s5_innovations_summary.json', 'results/s5_shap_global_importance.csv', 'results/s5_shap_group_shares.csv'), plot_fig11_shap_interpretability),
+    FigureSpec("fig12", "fig12_loso_and_moderation", "deepening", "7-fold LOSO generalization hierarchy & complexity moderation", ('results/s9_deepening_summary.json', 'results/s9_generalization_hierarchy.csv', 'results/s9_loso_by_strategy.csv', 'results/s9_moderation_by_strategy.csv'), plot_fig12_loso_and_moderation),
+    FigureSpec("fig13", "fig13_controls_and_did", "deepening", "Retrained controls, regime signal decomposition & round-matched DiD", ('results/s3_tuned_ml_and_dl.csv', 'results/s9_deepening_summary.json', 'results/s9_regime_signal_decomposition.csv', 'results/s9_strengthened_controls_summary.csv'), plot_fig13_controls_and_did),
+)
+
+FIGURE_BY_ID: dict[str, FigureSpec] = {spec.fig_id: spec for spec in FIGURE_SPECS}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate publication figures (fig01-fig13).")
+def generate_figures(fig_ids: list[str] | None = None, group: str = "all") -> None:
+    """Generate selected figures by explicit IDs (e.g. ['fig04', 'fig10']) or group ('core'|'deepening'|'all')."""
+    _ensure_plotting_deps()
+    setup_publication_style()
+    ctx = FigureContext(ROOT)
+    if fig_ids:
+        selected = []
+        for fid in fig_ids:
+            key = fid.lower()
+            if key not in FIGURE_BY_ID:
+                raise KeyError(f"Unknown figure ID {fid!r}. Use --list to see valid IDs (fig01..fig13).")
+            selected.append(FIGURE_BY_ID[key])
+    else:
+        selected = [s for s in FIGURE_SPECS if group == "all" or s.group == group]
+
+    for spec in selected:
+        spec.plot_fn(ctx)
+    print(f"\n[Step 7] Successfully generated {len(selected)} publication figure(s) in {ctx.fig_dir}!")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate publication figures (fig01-fig13) individually or by group.")
+    parser.add_argument("--list", action="store_true", help="List all 13 figures, their groups, and input result files.")
+    parser.add_argument("--fig", nargs="+", metavar="FIG_ID", help="Generate specific figures (e.g. --fig fig04 fig10).")
     parser.add_argument(
         "--group",
         choices=["all", "core", "deepening"],
         default="all",
-        help="Which figure subset to generate: core (fig01-11), deepening (fig12-13), or all.",
+        help="Generate a figure group when --fig is not specified: core (fig01-11), deepening (fig12-13), or all.",
     )
     args = parser.parse_args()
-    if args.group in ("core", "all"):
-        generate_core_figures()
-    if args.group in ("deepening", "all"):
-        generate_deepening_figures()
+
+    if args.list:
+        print(f"Registered Publication Figures ({len(FIGURE_SPECS)} total):\n")
+        for s in FIGURE_SPECS:
+            print(f"  {s.fig_id}  [{s.group:<9}]  {s.stem:<40} | {s.title}")
+            print(f"         inputs: {', '.join(s.inputs)}")
+        return 0
+
+    generate_figures(fig_ids=args.fig, group=args.group)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

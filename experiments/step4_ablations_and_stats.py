@@ -1,4 +1,13 @@
-"""Stage S4: Comprehensive Ablations, Null Controls, Window Sweep, All-183 CV, Stats Tests, and H-vs-H External Validation."""
+"""Step 4: Null Controls, Window Sweep, Feature Ablations, All-183 OOF/Nested CV, External Dyads & Paired Holm Tests.
+
+Structured into six self-contained analysis functions (each runnable via `main()`):
+  1. `run_null_controls`            — Uniform IID & time-shuffled negative controls (37 Test players)
+  2. `run_window_sensitivity`       — Pure-lag memory horizon sweep W in {1, 2, 3, 5, 8, 12, 20} (rounds >= 21)
+  3. `run_feature_group_ablations`  — Incremental & Leave-One-Group-Out ablations across G1..G5
+  4. `run_all183_oof_and_nested_cv` — All-183 5-fold stratified player OOF + strict nested OOF + 7-bot breakdown
+  5. `run_dyads_external_validation`— Zero-shot & in-domain transfer on 53 Human-vs-Human dyads (31,669 rounds)
+  6. `run_paired_significance_tests`— 17 paired player-level Wilcoxon + permutation + Holm-Bonferroni tests
+"""
 
 from __future__ import annotations
 
@@ -7,30 +16,21 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import torch
-import yaml
+from sklearn.metrics import log_loss
 from sklearn.model_selection import StratifiedKFold
 
-from src.baselines import (
-    OnlineIndividualVMM,
-    PlayerOnlineFreqBaseline,
-    UniformBaseline,
-    VariableOrderMarkovModel,
-    WSLSRuleBaseline,
-)
-from src.data_loader import BOT_STRATEGY_ORDER, save_json
-from src.deep_models import (
-    CausalRNNModel,
-    CausalTransformerModel,
-    build_trajectory_tensors,
-    train_sequence_model,
-)
+from src.baselines import OnlineIndividualVMM, VariableOrderMarkovModel, WSLSRuleBaseline
+from src.data_loader import BOT_STRATEGY_ORDER, compute_rps_outcome, save_json
+from src.dataset_io import load_config
+from src.deep_models import CausalRNNModel, build_trajectory_tensors
 from src.features import (
     build_causal_features,
     build_z3_equivariant_features,
@@ -48,144 +48,117 @@ from src.traditional_ml import fit_and_predict_tabular
 
 
 def build_lag_only_z3_columns(z3_df: pd.DataFrame, max_lag: int) -> list[str]:
-    """Select ONLY pure short-term lag features up to `max_lag` (no cumulative running counters)."""
+    """Select strictly lagged Z3 columns up to lag `max_lag` (clean memory-horizon test)."""
     cols = []
     for c in z3_df.columns:
-        for lag in range(1, max_lag + 1):
-            if (
-                c.startswith(f"z3_g1_own_lag{lag}_")
-                or c.startswith(f"z3_g2_opp_lag{lag}_")
-                or c.startswith(f"g1_own_tr_lag{lag}_")
-                or c.startswith(f"g2_opp_tr_lag{lag}_")
-                or c.startswith(f"g2_cross_tr_lag{lag}_")
-                or c.startswith(f"g3_oc_lag{lag}_")
-            ):
-                cols.append(c)
-                break
+        for prefix in ("z3_g1_rel_lag", "z3_g2_opp_rel_lag", "g1_self_tr_lag", "g2_opp_tr_lag", "g2_cross_tr_lag", "g3_oc_lag"):
+            if c.startswith(prefix):
+                rest = c[len(prefix) :]
+                parts = rest.split("_")
+                try:
+                    k = int(parts[0])
+                except ValueError:
+                    continue
+                if 1 <= k <= max_lag:
+                    cols.append(c)
     return sorted(set(cols))
 
 
-def nested_oof(frame, features, seed, n_jobs):
-    """Hold out a player fold before choosing both tree capacity and stopping time.
-
-    The three capacity settings are fixed in advance. No S3 parameters, predictions
-    or split labels enter this comparison. Each player is scored exactly once.
-    """
-    folds = frame["all183_fold"].to_numpy()
-    if set(folds) != set(range(5)) or frame.groupby("player_id")["all183_fold"].nunique().max() != 1:
-        raise ValueError("Expected five disjoint player folds")
-    X = frame[features].to_numpy(dtype=np.float32)
-    y = frame["target_z3"].to_numpy(dtype=int)
-    ref = frame["ref_move"].to_numpy(dtype=int)
-    probs = np.zeros((len(y), 3))
-    rows = []
+def nested_oof(frame: pd.DataFrame, features: list[str], seed: int, n_jobs: int) -> tuple[np.ndarray, pd.DataFrame]:
+    """Strict 5-fold nested out-of-fold LightGBM-Z3 with inner-fold capacity & early-stopping selection."""
+    if (frame.groupby("player_id")["all183_fold"].nunique() != 1).any():
+        raise ValueError("Players must stay in one fold")
+    probs = np.full((len(frame), 3), 1 / 3, dtype=np.float32)
+    X = frame[features].to_numpy(np.float32)
+    y = frame["target_z3"].to_numpy(int)
+    ref = frame["ref_move"].to_numpy(int)
+    valid = y >= 0
+    folds = frame["all183_fold"].to_numpy(int)
+    audit = []
     for outer in range(5):
         inner = (outer + 1) % 5
-        test = folds == outer
-        valid = (folds == inner) & (y >= 0)
-        train = (folds != inner) & ~test & (y >= 0)
-        candidates = []
+        va, es = folds == outer, (folds == inner) & valid
+        tr = (~np.isin(folds, [outer, inner])) & valid
+        best = None
         for leaves in (7, 15, 31):
-            model = lgb.LGBMClassifier(
-                objective="multiclass", num_class=3, n_estimators=600, learning_rate=0.04,
-                num_leaves=leaves, min_child_samples=50, colsample_bytree=0.7,
-                reg_lambda=2.0, n_jobs=n_jobs, verbose=-1, random_state=seed + outer,
-            )
-            p, _, _ = fit_and_predict_tabular(
-                model, X[train], y[train], X[valid], X[valid], y[valid], early_stopping_rounds=40)
-            loss = -np.log(np.clip(p[np.arange(len(p)), y[valid]], 1e-12, 1)).mean()
-            candidates.append((loss, leaves, model))
-        loss, leaves, best = min(candidates, key=lambda item: item[0])
-        probs[test] = z3_probs_to_absolute_probs(best.predict_proba(X[test]), ref[test])
-        rows.append(dict(outer_fold=outer, inner_fold=inner, num_leaves=leaves,
-                         best_iteration=best.best_iteration_, inner_log_loss=float(loss),
-                         n_players=frame.loc[test, "player_id"].nunique(), n_samples=int(test.sum())))
-    return probs, pd.DataFrame(rows)
+            params = dict(objective="multiclass", num_class=3, n_estimators=800, learning_rate=0.03,
+                          num_leaves=leaves, min_child_samples=60, subsample=0.8, subsample_freq=1,
+                          colsample_bytree=0.7, random_state=seed + outer, n_jobs=n_jobs, verbose=-1)
+            mdl = lgb.LGBMClassifier(**params)
+            p_es, _, _ = fit_and_predict_tabular(mdl, X[tr], y[tr], X[es], X[es], y[es], early_stopping_rounds=40)
+            loss = float(log_loss(y[es], np.clip(p_es, 1e-6, 1 - 1e-6), labels=[0, 1, 2]))
+            cand = (loss, leaves, int(mdl.best_iteration_ or params["n_estimators"]), mdl)
+            if best is None or cand[0] < best[0]:
+                best = cand
+        probs[va] = z3_probs_to_absolute_probs(best[3].predict_proba(X[va]), ref[va]).astype(np.float32)
+        audit.append({"outer_fold": outer, "inner_fold": inner, "num_leaves": best[1],
+                      "best_iteration": best[2], "inner_log_loss": best[0],
+                      "n_samples": int(va.sum()), "n_players": int(frame.loc[va, "player_id"].nunique())})
+    return probs, pd.DataFrame(audit)
 
 
-def main() -> None:
-    with open(ROOT / "configs/experiment_config.yaml", "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
+def _z3_group_of(col: str) -> str:
+    base = col[3:] if col.startswith("z3_") else col
+    if base.startswith("g2tom_"):
+        return "G2b_tom_causal"
+    if base.startswith("g2_"):
+        return "G2a_opp_raw"
+    if base.startswith("g3_"):
+        return "G3_outcome"
+    if base.startswith("g1_"):
+        return "G1_own"
+    if base.startswith("g5_"):
+        return "G5_rt"
+    return "G4_temporal"
 
-    seed = cfg["project"]["random_seed"]
-    n_jobs = cfg["training"]["n_jobs"]
-    min_round = cfg["splits"]["primary_eval_min_round"]
-    proc_dir = ROOT / cfg["data"]["processed_dir"]
-    res_dir = ROOT / "results"
-    preds_dir = res_dir / "preds"
-    models_dir = ROOT / "models"
 
-    trials = pd.read_parquet(proc_dir / "primary_trials.parquet")
-    abs_df = pd.read_parquet(proc_dir / "primary_features_w10.parquet")
-    z3_df = pd.read_parquet(proc_dir / "primary_features_z3_w10.parquet")
-    splits = pd.read_csv(proc_dir / "primary_splits.csv")
-
-    dyad_trials = pd.read_parquet(proc_dir / "dyads_trials.parquet")
-    dyad_abs = pd.read_parquet(proc_dir / "dyads_features_w10.parquet")
-    dyad_z3 = pd.read_parquet(proc_dir / "dyads_features_z3_w10.parquet")
-    dyad_splits = pd.read_csv(proc_dir / "dyads_splits.csv")
-
-    with open(res_dir / "s1_data_audit_and_features.json", "r", encoding="utf-8") as f:
-        s1_meta = json.load(f)
-    with open(res_dir / "s3_tuning_and_ensemble_meta.json", "r", encoding="utf-8") as f:
-        s3_meta = json.load(f)
-
-    abs_groups = s1_meta["feature_groups"]
-    z3_feat_cols = s1_meta["z3_feature_names"]
-    lgb_z3_params = dict(s3_meta["best_hyperparams"]["LightGBM_Z3"])
-
-    abs_df = abs_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
-    z3_df = z3_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
-
-    eval_mask = (abs_df["round_index"] >= min_round) & (abs_df["is_valid_target"])
-    tr_mask = eval_mask & (abs_df["split"] == "train")
-    va_mask = eval_mask & (abs_df["split"] == "val")
-    te_mask = eval_mask & (abs_df["split"] == "test")
-    tr_z3_mask = tr_mask & (z3_df["target_z3"] >= 0)
-    va_z3_mask = va_mask & (z3_df["target_z3"] >= 0)
-
+def run_null_controls(
+    trials: pd.DataFrame,
+    abs_df: pd.DataFrame,
+    z3_df: pd.DataFrame,
+    splits: pd.DataFrame,
+    te_mask: pd.Series,
+    z3_feat_cols: list[str],
+    lgb_z3_model,
+    min_round: int,
+    seed: int,
+    res_dir: Path,
+) -> pd.DataFrame:
+    """[S4-1] Synthetic null-control experiments: Uniform IID & within-player time-shuffled surrogates."""
+    print("=== [S4-1] Running Synthetic Null-Control Experiments ===")
+    rng = np.random.default_rng(seed)
     y_te = abs_df.loc[te_mask, "human_move"].values.astype(int)
     p_te_ids = abs_df.loc[te_mask, "player_id"].values
     ref_te = z3_df.loc[te_mask, "ref_move"].values.astype(int)
-    bot_te = abs_df.loc[te_mask, "bot_strategy"].values
-
-    # =========================================================================
-    # 1. SYNTHETIC NULL CONTROLS (UNIFORM IID & WITHIN-PLAYER TIME-SHUFFLED)
-    # =========================================================================
-    print("=== [S4-1] Running Synthetic Null-Control Experiments ===")
-    lgb_z3_model = joblib.load(models_dir / "lgbm_z3_tuned.joblib")
-    rng = np.random.default_rng(seed)
 
     test_pids = sorted(splits.loc[splits["split"] == "test", "player_id"].unique())
-    test_trials = trials.loc[trials["player_id"].isin(test_pids)].copy().sort_values(["player_id", "round_index"]).reset_index(drop=True)
-
-    # Control A: Uniform IID random human moves (keep opponent moves, recompute outcomes causally!)
-    from src.data_loader import compute_rps_outcome
+    test_trials = (
+        trials.loc[trials["player_id"].isin(test_pids)]
+        .copy()
+        .sort_values(["player_id", "round_index"])
+        .reset_index(drop=True)
+    )
 
     def make_surrogate_trials(mode: str) -> pd.DataFrame:
         df_s = test_trials.copy()
         new_hm = df_s["human_move"].values.copy()
-        for pid, grp in df_s.groupby("player_id"):
+        for _, grp in df_s.groupby("player_id"):
             idx = grp.index.values
             valid_idx = idx[grp["is_valid_target"].values]
             if mode == "uniform_iid":
                 new_hm[valid_idx] = rng.integers(0, 3, size=len(valid_idx))
             elif mode == "time_shuffled":
-                # Preserve exact per-player marginal R/P/S counts, destroy temporal order!
                 new_hm[valid_idx] = rng.permutation(new_hm[valid_idx])
         df_s["human_move"] = new_hm
-        # Recompute outcomes consistent with surrogate human_move vs opp_move
         om = df_s["opp_move"].values
-        new_oc = np.where(
+        df_s["outcome"] = np.where(
             (new_hm >= 0) & (om >= 0),
             [compute_rps_outcome(int(a), int(b)) if (a >= 0 and b >= 0) else 0 for a, b in zip(new_hm, om)],
             0,
         )
-        df_s["outcome"] = new_oc
         return df_s
 
     null_rows = []
-    # Real test performance
     X_te_z3 = z3_df.loc[te_mask, z3_feat_cols].values.astype(np.float32)
     p_real_lgb = z3_probs_to_absolute_probs(lgb_z3_model.predict_proba(X_te_z3), ref_te)
     p_real_freq = abs_df.loc[te_mask, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
@@ -213,17 +186,26 @@ def main() -> None:
     null_df = pd.DataFrame(null_rows)
     null_df.to_csv(res_dir / "s4_null_controls.csv", index=False)
     print(null_df[["condition", "accuracy", "log_loss", "brier_score", "info_gain_bits_vs_uniform"]].round(4).to_string(index=False))
+    return null_df
 
-    # =========================================================================
-    # 2. MEMORY HORIZON / WINDOW LENGTH SWEEP (W = 1, 2, 3, 5, 8, 12, 20)
-    #    Evaluated on identical fixed subset round_index >= 21
-    # =========================================================================
-    print("\n=== [S4-2] Running Memory Window Length Sweep (rounds >= 21) ===")
-    abs_w20, _ = build_causal_features(trials, window=20, alpha=1.0)
-    z3_w20, _ = build_z3_equivariant_features(abs_w20, window=20)
+
+def run_window_sensitivity(
+    trials: pd.DataFrame,
+    splits: pd.DataFrame,
+    lgb_z3_params: dict,
+    window_sweep: list[int],
+    window_eval_min_round: int,
+    seed: int,
+    res_dir: Path,
+) -> pd.DataFrame:
+    """[S4-2] Memory horizon / window length sweep on identical fixed subset (rounds >= 21)."""
+    print(f"\n=== [S4-2] Running Memory Window Length Sweep (rounds >= {window_eval_min_round}) ===")
+    max_w = max(window_sweep)
+    abs_w20, _ = build_causal_features(trials, window=max_w, alpha=1.0)
+    z3_w20, _ = build_z3_equivariant_features(abs_w20, window=max_w)
     z3_w20 = z3_w20.merge(splits[["player_id", "split"]], on="player_id", how="left")
 
-    w_eval_mask = (z3_w20["round_index"] >= 21) & (z3_w20["is_valid_target"])
+    w_eval_mask = (z3_w20["round_index"] >= window_eval_min_round) & (z3_w20["is_valid_target"])
     w_tr = w_eval_mask & (z3_w20["split"] == "train") & (z3_w20["target_z3"] >= 0)
     w_va = w_eval_mask & (z3_w20["split"] == "val") & (z3_w20["target_z3"] >= 0)
     w_te = w_eval_mask & (z3_w20["split"] == "test")
@@ -235,10 +217,10 @@ def main() -> None:
     ref_te_w = z3_w20.loc[w_te, "ref_move"].values.astype(int)
 
     win_rows = []
-    for W in [1, 2, 3, 5, 8, 12, 20]:
+    for W in window_sweep:
         lag_cols = build_lag_only_z3_columns(z3_w20, max_lag=W)
         mdl = lgb.LGBMClassifier(**lgb_z3_params)
-        p_te_rel, fit_s, _ = fit_and_predict_tabular(
+        p_te_rel, _, _ = fit_and_predict_tabular(
             mdl,
             z3_w20.loc[w_tr, lag_cols].values.astype(np.float32),
             y_tr_w,
@@ -254,26 +236,27 @@ def main() -> None:
 
     win_df = pd.DataFrame(win_rows)
     win_df.to_csv(res_dir / "s4_window_sweep.csv", index=False)
+    return win_df
 
-    # =========================================================================
-    # 3. FEATURE-GROUP ABLATION STUDY (INCREMENTAL & LEAVE-ONE-OUT)
-    # =========================================================================
+
+def run_feature_group_ablations(
+    z3_df: pd.DataFrame,
+    tr_z3_mask: pd.Series,
+    va_z3_mask: pd.Series,
+    te_mask: pd.Series,
+    z3_feat_cols: list[str],
+    lgb_z3_params: dict,
+    y_te: np.ndarray,
+    p_te_ids: np.ndarray,
+    ref_te: np.ndarray,
+    seed: int,
+    res_dir: Path,
+) -> pd.DataFrame:
+    """[S4-3] Incremental and Leave-One-Group-Out ablations across G1..G5 causal feature groups."""
     print("\n=== [S4-3] Running Feature-Group Ablation Study (Z3-Equivariant LightGBM) ===")
-    def _z3_group_of(col: str) -> str:
-        base = col[3:] if col.startswith("z3_") else col
-        if base.startswith("g2tom_"):
-            return "G2b_tom_causal"
-        if base.startswith("g2_"):
-            return "G2a_opp_raw"
-        if base.startswith("g3_"):
-            return "G3_outcome"
-        if base.startswith("g1_"):
-            return "G1_own"
-        if base.startswith("g5_"):
-            return "G5_rt"
-        return "G4_temporal"
-
-    z3_groups = {k: [] for k in ["G1_own", "G2a_opp_raw", "G2b_tom_causal", "G3_outcome", "G4_temporal", "G5_rt"]}
+    z3_groups: dict[str, list[str]] = {
+        k: [] for k in ["G1_own", "G2a_opp_raw", "G2b_tom_causal", "G3_outcome", "G4_temporal", "G5_rt"]
+    }
     for c in z3_feat_cols:
         z3_groups[_z3_group_of(c)].append(c)
     assert sum(len(v) for v in z3_groups.values()) == len(z3_feat_cols)
@@ -294,7 +277,7 @@ def main() -> None:
     abl_rows = []
     for label, cols in ablation_configs:
         mdl = lgb.LGBMClassifier(**lgb_z3_params)
-        p_te_rel, fit_s, _ = fit_and_predict_tabular(
+        p_te_rel, _, _ = fit_and_predict_tabular(
             mdl,
             z3_df.loc[tr_z3_mask, cols].values.astype(np.float32),
             z3_df.loc[tr_z3_mask, "target_z3"].values.astype(int),
@@ -310,10 +293,22 @@ def main() -> None:
 
     abl_df = pd.DataFrame(abl_rows)
     abl_df.to_csv(res_dir / "s4_feature_ablations.csv", index=False)
+    return abl_df
 
-    # =========================================================================
-    # 4. ALL-183 PLAYER 5-FOLD STRATIFIED GROUP CV (OUT-OF-SAMPLE FOR EVERY PLAYER!)
-    # =========================================================================
+
+def run_all183_oof_and_nested_cv(
+    abs_df: pd.DataFrame,
+    z3_df: pd.DataFrame,
+    splits: pd.DataFrame,
+    z3_feat_cols: list[str],
+    lgb_z3_params: dict,
+    min_round: int,
+    seed: int,
+    n_jobs: int,
+    res_dir: Path,
+    preds_dir: Path,
+) -> tuple[dict, dict]:
+    """[S4-4] All-183 5-fold stratified player OOF + strict nested OOF + 7-bot strategy breakdown."""
     print("\n=== [S4-4] Running All-183 Player 5-Fold Stratified Group CV (Per-Bot Breakdown) ===")
     player_tbl = splits[["player_id", "bot_strategy"]].drop_duplicates().sort_values("player_id").reset_index(drop=True)
     skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)
@@ -348,7 +343,6 @@ def main() -> None:
     all_oof_p = oof_probs_all183[all_eval_mask.values]
     all_freq_p = abs_df.loc[all_eval_mask, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
 
-    # Save per-round OOF probabilities for all 183 players (used heavily in S5 & S6!)
     np.savez_compressed(
         preds_dir / "s4_all183_oof_lgbm_z3.npz",
         probs=all_oof_p.astype(np.float32),
@@ -366,19 +360,19 @@ def main() -> None:
         f"Brier={m_all183['brier_score']:.4f} | ECE={m_all183['ece']:.4f}"
     )
 
-    # Preserve the published fixed-parameter series for historical comparisons.
-    # The separate nested series is the primary estimate for unseen players in v1.0.1.
+    # Separate nested series is the primary estimate for unseen players in v1.0.1.
     nested_p, nested_folds = nested_oof(all_sub, z3_feat_cols, seed, n_jobs)
     nested_folds.to_csv(res_dir / "s4_nested_oof_folds.csv", index=False)
-    np.savez_compressed(preds_dir / "s4_nested_oof.npz", probs=nested_p,
-                        player_id=all_sub["player_id"].to_numpy(dtype=str),
-                        round_index=all_sub["round_index"].to_numpy(dtype=int),
-                        y_true=all_sub["human_move"].to_numpy(dtype=int))
-    nested_metrics = evaluate_predictions(all_sub["human_move"].values, nested_p,
-                                          all_sub["player_id"].values, n_bootstrap=2000, seed=seed)
+    np.savez_compressed(
+        preds_dir / "s4_nested_oof.npz",
+        probs=nested_p,
+        player_id=all_sub["player_id"].to_numpy(dtype=str),
+        round_index=all_sub["round_index"].to_numpy(dtype=int),
+        y_true=all_sub["human_move"].to_numpy(dtype=int),
+    )
+    nested_metrics = evaluate_predictions(all_sub["human_move"].values, nested_p, all_sub["player_id"].values, n_bootstrap=2000, seed=seed)
     print(f"  [Nested OOF] Acc={nested_metrics['accuracy']:.4f} LL={nested_metrics['log_loss']:.4f}")
 
-    # Breakdown by all 7 bot strategies (All-183 OOF: N=23..29 players per bot!)
     bot_rows = []
     pm_all_lgb = compute_player_level_metrics(all_sub["human_move"].values, all_oof_p, all_sub["player_id"].values)
     pm_all_freq = compute_player_level_metrics(all_sub["human_move"].values, all_freq_p, all_sub["player_id"].values)
@@ -431,17 +425,30 @@ def main() -> None:
         .round(4)
         .to_string(index=False)
     )
+    return m_all183, nested_metrics
 
-    # =========================================================================
-    # 5. EXTERNAL VALIDATION: HUMAN-VS-HUMAN DYADS (rps-dyads, 53 dyads = 106 humans)
-    # =========================================================================
+
+def run_dyads_external_validation(
+    dyad_trials: pd.DataFrame,
+    dyad_abs: pd.DataFrame,
+    dyad_z3: pd.DataFrame,
+    dyad_splits: pd.DataFrame,
+    z3_feat_cols: list[str],
+    lgb_z3_params: dict,
+    lgb_z3_model,
+    models_dir: Path,
+    min_round: int,
+    seed: int,
+    res_dir: Path,
+) -> dict:
+    """[S4-5] External validation on 53 Human-vs-Human dyads (zero-shot transfer & in-domain CV)."""
     print("\n=== [S4-5] External Validation on Human-vs-Human Dyads (Zero-Shot & In-Domain) ===")
     dyad_abs = dyad_abs.merge(dyad_splits[["player_id", "split"]], on="player_id", how="left")
     dyad_z3 = dyad_z3.merge(dyad_splits[["player_id", "split"]], on="player_id", how="left")
 
     d_eval_all = (dyad_abs["round_index"] >= min_round) & (dyad_abs["is_valid_target"])
     d_y_all = dyad_abs.loc[d_eval_all, "human_move"].values.astype(int)
-    d_gid_all = dyad_abs.loc[d_eval_all, "game_id"].values  # Cluster by DYAD game_id!
+    d_gid_all = dyad_abs.loc[d_eval_all, "game_id"].values
     d_ref_all = dyad_z3.loc[d_eval_all, "ref_move"].values.astype(int)
 
     dyad_rows = []
@@ -457,7 +464,6 @@ def main() -> None:
             f"LL={m['log_loss']:.4f} Brier={m['brier_score']:.4f} IG={m['info_gain_bits_vs_uniform']:.4f}b"
         )
 
-    # Baselines on ALL 53 dyads (106 humans, 31,669 valid eval rounds)
     record_dyad("Uniform Random", "ZeroShot-All53Dyad", d_y_all, np.full((len(d_y_all), 3), 1.0 / 3.0), d_gid_all)
     p_d_freq = dyad_abs.loc[d_eval_all, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values
     record_dyad("Player Online Frequency", "ZeroShot-All53Dyad", d_y_all, p_d_freq, d_gid_all)
@@ -466,7 +472,6 @@ def main() -> None:
     p_d_ovmm_full = ovmm.predict_proba(dyad_abs.reset_index(drop=True))
     record_dyad("Online Individual VMM", "Online-All53Dyad", d_y_all, p_d_ovmm_full[d_eval_all.values], d_gid_all)
 
-    # Zero-shot transfer from Human-vs-Bot models -> ALL 53 Human-vs-Human dyads!
     p_zs_lgb = z3_probs_to_absolute_probs(
         lgb_z3_model.predict_proba(dyad_z3.loc[d_eval_all, z3_feat_cols].values.astype(np.float32)), d_ref_all
     )
@@ -484,7 +489,6 @@ def main() -> None:
     )
     record_dyad("LogReg-Z3 (Zero-Shot from Bot)", "ZeroShot-All53Dyad", d_y_all, p_zs_lr, d_gid_all)
 
-    # Zero-shot Causal-GRU (Z3-Equiv) on all 53 dyads!
     dyad_all_split_dummy = dyad_splits[["player_id"]].drop_duplicates().copy()
     dyad_all_split_dummy["split"] = "all"
     d_seq_z3 = build_trajectory_tensors(dyad_trials, dyad_all_split_dummy, "all", z3_mode=True, min_eval_round=min_round)
@@ -500,7 +504,6 @@ def main() -> None:
     d_seq_y = d_seq_z3["y_abs"][d_seq_z3["eval_mask"]]
     record_dyad("Causal-GRU-Z3 (Zero-Shot from Bot)", "ZeroShot-All53Dyad", d_seq_y, p_d_gru_abs, d_seq_gids)
 
-    # In-Domain Human-vs-Human training (Train 31 dyads -> Val 11 dyads -> Test 11 dyads)
     d_tr = d_eval_all & (dyad_z3["split"] == "train") & (dyad_z3["target_z3"] >= 0)
     d_va = d_eval_all & (dyad_z3["split"] == "val") & (dyad_z3["target_z3"] >= 0)
     d_te = d_eval_all & (dyad_z3["split"] == "test")
@@ -528,7 +531,6 @@ def main() -> None:
     p_d_te_lgb = z3_probs_to_absolute_probs(p_d_te_rel, d_ref_te)
     record_dyad("LightGBM-Z3 (In-Domain Dyads)", "InDomain-Test11Dyad", d_y_te, p_d_te_lgb, d_gid_te)
 
-    # 5-fold Dyad-Grouped CV over all 53 dyads with STRICT inner-fold early stopping!
     unique_gids = np.sort(dyad_splits["game_id"].unique())
     gid_folds = {g: i % 5 for i, g in enumerate(unique_gids)}
     d_fold_arr = dyad_z3["game_id"].map(gid_folds).values
@@ -552,7 +554,6 @@ def main() -> None:
     d_oof_sub = d_oof_lgb[d_eval_all.values]
     record_dyad("LightGBM-Z3 (5-Fold Dyad-CV All53)", "InDomain-5FoldDyad", d_y_all, d_oof_sub, d_gid_all)
 
-    # Dyad-level significance test: 5-Fold In-Domain LightGBM-Z3 vs Uniform (exact 1/3) & vs Player Online Freq
     pm_d_lgb = compute_player_level_metrics(d_y_all, d_oof_sub, d_gid_all)
     pm_d_freq = compute_player_level_metrics(d_y_all, p_d_freq, d_gid_all)
     pm_d_unif = compute_uniform_player_metrics(d_gid_all)
@@ -573,10 +574,17 @@ def main() -> None:
         print(f"  {k:34s}: diff={v['mean_diff_a_minus_b']:+.4f} CI=[{v['ci95_lo']:+.4f},{v['ci95_hi']:+.4f}] wilcoxon_p={v['wilcoxon_p']:.2e} perm_p={v['perm_p']:.2e} dz={v['cohens_dz']:+.2f}")
 
     pd.DataFrame(dyad_rows).to_csv(res_dir / "s4_dyads_external_validation.csv", index=False)
+    return dyad_sig
 
-    # =========================================================================
-    # 6. FORMAL CLUSTER-AWARE PAIRED SIGNIFICANCE TESTS ON PRIMARY TEST SET
-    # =========================================================================
+
+def run_paired_significance_tests(
+    y_te: np.ndarray,
+    p_te_ids: np.ndarray,
+    preds_dir: Path,
+    seed: int,
+    res_dir: Path,
+) -> pd.DataFrame:
+    """[S4-6] 17 cluster-aware paired significance tests with Holm-Bonferroni correction (N=37 test players)."""
     print("\n=== [S4-6] Primary Test-Set Paired Cluster Significance Tests (N=37 test players) ===")
     s2_te = np.load(preds_dir / "s2_test_probs.npz")
     s3_te = np.load(preds_dir / "s3_test_probs.npz")
@@ -625,8 +633,6 @@ def main() -> None:
         sig_df.loc[m_idx, "perm_p_holm"] = holm_bonferroni_adjust(sig_df.loc[m_idx, "perm_p"].values)
 
     sig_df.to_csv(res_dir / "s4_paired_significance_tests.csv", index=False)
-    save_json({"nested_oof": nested_metrics, "all183_oof_overall": m_all183, "dyad_significance": dyad_sig}, res_dir / "s4_summary_meta.json")
-
     print("\n--- Key Paired Log-Loss Significance Tests (Holm-Bonferroni adjusted) ---")
     ll_sig = sig_df[sig_df["metric"] == "log_loss"]
     print(
@@ -634,7 +640,61 @@ def main() -> None:
         .round(4)
         .to_string(index=False)
     )
-    print("\n[S4] Completed successfully!")
+    return sig_df
+
+
+def main() -> None:
+    cfg = load_config(ROOT)
+    seed = int(cfg["project"]["random_seed"])
+    n_jobs = int(cfg["training"]["n_jobs"])
+    min_round = int(cfg["splits"]["primary_eval_min_round"])
+    window_eval_min_round = int(cfg["splits"].get("window_eval_min_round", 21))
+    window_sweep = list(cfg["features"].get("window_sweep", [1, 2, 3, 5, 8, 12, 20]))
+    proc_dir = ROOT / cfg["data"]["processed_dir"]
+    res_dir = ROOT / "results"
+    preds_dir = res_dir / "preds"
+    models_dir = ROOT / "models"
+
+    trials = pd.read_parquet(proc_dir / "primary_trials.parquet")
+    abs_df = pd.read_parquet(proc_dir / "primary_features_w10.parquet")
+    z3_df = pd.read_parquet(proc_dir / "primary_features_z3_w10.parquet")
+    splits = pd.read_csv(proc_dir / "primary_splits.csv")
+
+    dyad_trials = pd.read_parquet(proc_dir / "dyads_trials.parquet")
+    dyad_abs = pd.read_parquet(proc_dir / "dyads_features_w10.parquet")
+    dyad_z3 = pd.read_parquet(proc_dir / "dyads_features_z3_w10.parquet")
+    dyad_splits = pd.read_csv(proc_dir / "dyads_splits.csv")
+
+    with open(res_dir / "s1_data_audit_and_features.json", "r", encoding="utf-8") as f:
+        s1_meta = json.load(f)
+    with open(res_dir / "s3_tuning_and_ensemble_meta.json", "r", encoding="utf-8") as f:
+        s3_meta = json.load(f)
+
+    z3_feat_cols = s1_meta["z3_feature_names"]
+    lgb_z3_params = dict(s3_meta["best_hyperparams"]["LightGBM_Z3"])
+
+    abs_df = abs_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
+    z3_df = z3_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
+
+    eval_mask = (abs_df["round_index"] >= min_round) & (abs_df["is_valid_target"])
+    tr_z3_mask = eval_mask & (abs_df["split"] == "train") & (z3_df["target_z3"] >= 0)
+    va_z3_mask = eval_mask & (abs_df["split"] == "val") & (z3_df["target_z3"] >= 0)
+    te_mask = eval_mask & (abs_df["split"] == "test")
+
+    y_te = abs_df.loc[te_mask, "human_move"].values.astype(int)
+    p_te_ids = abs_df.loc[te_mask, "player_id"].values
+    ref_te = z3_df.loc[te_mask, "ref_move"].values.astype(int)
+    lgb_z3_model = joblib.load(models_dir / "lgbm_z3_tuned.joblib")
+
+    run_null_controls(trials, abs_df, z3_df, splits, te_mask, z3_feat_cols, lgb_z3_model, min_round, seed, res_dir)
+    run_window_sensitivity(trials, splits, lgb_z3_params, window_sweep, window_eval_min_round, seed, res_dir)
+    run_feature_group_ablations(z3_df, tr_z3_mask, va_z3_mask, te_mask, z3_feat_cols, lgb_z3_params, y_te, p_te_ids, ref_te, seed, res_dir)
+    m_all183, nested_metrics = run_all183_oof_and_nested_cv(abs_df, z3_df, splits, z3_feat_cols, lgb_z3_params, min_round, seed, n_jobs, res_dir, preds_dir)
+    dyad_sig = run_dyads_external_validation(dyad_trials, dyad_abs, dyad_z3, dyad_splits, z3_feat_cols, lgb_z3_params, lgb_z3_model, models_dir, min_round, seed, res_dir)
+    run_paired_significance_tests(y_te, p_te_ids, preds_dir, seed, res_dir)
+
+    save_json({"nested_oof": nested_metrics, "all183_oof_overall": m_all183, "dyad_significance": dyad_sig}, res_dir / "s4_summary_meta.json")
+    print("\n[Step 4] Completed successfully!")
 
 
 if __name__ == "__main__":
