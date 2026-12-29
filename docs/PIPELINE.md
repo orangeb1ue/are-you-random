@@ -2,8 +2,8 @@
 
 这份文档把整个项目从**原始数据 → 特征工程 → 35 模型训练与调优 → 核心科研精华（Step 4–6）→ 13 张论文图表（Step 7）**拆成一条完全透明、每步可查、参数可调的清晰链条。
 
-* 想查全部 35 个模型的源码位置与单跑命令：见 **[`docs/MODELS.md`](MODELS.md)**
-* 想直接修改全局超参、搜索空间、网络结构或聚类/分析参数：直接编辑 **[`configs/experiment_config.yaml`](../configs/experiment_config.yaml)**（修改即生效）
+* 想查全部 35 个模型的源码位置与独立运行命令（35 模型全索引，32 基础模型支持单跑，3 组合/在线元模型走对应阶段）：见 **[`docs/MODELS.md`](MODELS.md)**
+* 想调整切分、窗口、搜索空间、网络结构或聚类/分析参数：编辑 **[`configs/experiment_config.yaml`](../configs/experiment_config.yaml)**（详见第二节的参数映射表）
 
 ---
 
@@ -61,18 +61,18 @@
 
 ## 二、统一参数控制台（[`configs/experiment_config.yaml`](../configs/experiment_config.yaml)）
 
-所有关键实验参数均集中在该文件，修改后直接驱动对应步骤（无需修改 Python 源码）：
+以下核心实验参数均已打通至对应运行步骤（修改后从对应步骤重新运行即可生效）：
 
 | 配置区块 | 核心可调参数 | 实际读取生效的代码位置 |
 | :--- | :--- | :--- |
-| `splits` | `train_ratio` / `val_ratio` / `test_ratio`、`n_cv_folds`、`primary_eval_min_round`、`window_eval_min_round` | `experiments/step1_prepare_data.py`、`src/dataset_io.py`、`experiments/step4_ablations_and_stats.py` |
-| `features` | `default_window`（默认 `10`）、`window_sweep`（`[1,2,3,5,8,12,20]`）、`dirichlet_alpha` | `experiments/step1_prepare_data.py`、`experiments/step4_ablations_and_stats.py` |
-| `training` | `n_jobs`、`optuna_trials_*`、`early_stopping_rounds_search/final`、`mlp_epochs/patience`、`seq_epochs/patience/batch_size`、`loso_gru_epochs/patience` | `experiments/step3_tune_and_train.py`、`scripts/train_model.py`、`experiments/step6_generalization_deepening.py` |
+| `splits` | `train_ratio` / `val_ratio` / `test_ratio`、`n_cv_folds`、`primary_eval_min_round`、`window_eval_min_round` | `experiments/step1_prepare_data.py`、`src/dataset_io.py`、`scripts/train_model.py`、`experiments/step2–step6` |
+| `features` | `default_window`（默认 `10`）、`window_sweep`（`[1,2,3,5,8,12,20]`）、`dirichlet_alpha` | `experiments/step1_prepare_data.py`、`step2_benchmark_baselines.py`、`step4_ablations_and_stats.py`、`step6_generalization_deepening.py`、`scripts/train_model.py` |
+| `training` | `n_jobs`、`optuna_trials_*`、`early_stopping_rounds_search/final`、`mlp_epochs/patience/batch_size`、`seq_epochs/patience/batch_size`、`loso_gru_epochs/patience` | `experiments/step3_tune_and_train.py`、`scripts/train_model.py`、`experiments/step6_generalization_deepening.py` |
 | `tuning` | `lr_c_grid`、`rf_grid`、`lgbm_search_space`、`xgb_search_space`、`fixed_share.{eta_grid, alpha_grid, init_weights}` | `src/tuning.py`、`experiments/step3_tune_and_train.py`、`experiments/step5_online_meta_and_xai.py`、`scripts/train_model.py` |
-| `neural_models` | `resmlp` / `causal_rnn` / `causal_transformer` 的层数、隐藏维度、注意力头数、`dropout`、`lr`、`weight_decay` | `src/model_registry.py:resolve_neural_model_specs`、`experiments/step3_tune_and_train.py`、`scripts/train_model.py` |
+| `neural_models` | `resmlp` / `causal_rnn` / `causal_transformer` 的层数、隐藏维度、注意力头数、`dropout`、`lr`、`weight_decay` | `src/model_registry.py:resolve_neural_model_specs`、`experiments/step3_tune_and_train.py`、`step4_ablations_and_stats.py`、`scripts/train_model.py` |
 | `analysis` | `clustering_k`（默认 `3`）、`aha_min_pre/post/win_jump`、`shap_sample_size`、`retrain_control_reps`、`test_shuffle_reps` | `experiments/step5_online_meta_and_xai.py`、`experiments/step6_generalization_deepening.py`、`src/innovation.py` |
 
-> **说明**：`configs/fixed_hyperparams.json` 保存经审计的 6 组传统 ML 固定超参，供 `--tuning-mode fixed` 从零重训复现主表结果；使用 `--tuning-mode search` 时则会严格按 `configs/experiment_config.yaml` 的 `tuning` 搜索空间重新运行 Optuna / 网格搜索。
+> **说明**：`configs/fixed_hyperparams.json` 保存经审计的 6 组传统 ML 固定超参，供 `--tuning-mode fixed` 从零重训复现主表结果；使用 `--tuning-mode search` 时则会按 `configs/experiment_config.yaml` 的 `tuning` 搜索空间重新运行 Optuna / 网格搜索。若修改了 `default_window`、`splits` 或 `neural_models`，需从对应的上游步骤（Step 1 或 Step 3）重新运行以保持中间产物一致。
 
 ---
 

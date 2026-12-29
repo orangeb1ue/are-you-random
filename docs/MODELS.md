@@ -11,7 +11,7 @@ This guide is the single-page code map for all **35 models** evaluated on the 37
 
 ## Quick Single-Model Commands
 
-You do **not** have to run the entire multi-stage reproduction script to inspect or run a model:
+You do **not** have to run the entire multi-stage reproduction script to inspect or run a model. All **35 models** can be queried via `--list` / `--info`, **32 base models** run standalone via `scripts/train_model.py`, and the **3 multi-model combinators** (`ensemble_z3`, `ensemble_z3_tempcal`, `fixed_share_meta`) run through `step3` / `step5`:
 
 ```bash
 # List all 35 models with their IDs, families, and tuning routines
@@ -21,11 +21,11 @@ python scripts/train_model.py --list --family Tuned-ML
 # Inspect exact code locations, hyperparameters, and reference metrics for one model
 python scripts/train_model.py --info lgbm_z3_tuned
 
-# Run a single model on processed real data (fixed audited params OR fresh Optuna search)
+# Run a standalone base model on processed real data (fixed audited params OR fresh Optuna search)
 python scripts/train_model.py --model lgbm_z3_tuned --mode fixed
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 10
 
-# Try any single model in ~3 seconds with zero external data downloaded
+# Quick synthetic test without external data (a few seconds for baselines/trees; longer for CPU sequence models)
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 3 --synthetic
 python scripts/train_model.py --model causal_gru_z3 --synthetic --epochs 5
 ```

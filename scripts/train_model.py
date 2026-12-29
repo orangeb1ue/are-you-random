@@ -83,7 +83,13 @@ from src.tuning import (
 )
 
 
-def _build_synthetic_benchmark_data(n_players: int = 24, n_rounds: int = 60, seed: int = 42) -> PrimaryBenchmarkData:
+def _build_synthetic_benchmark_data(
+    n_players: int = 24,
+    n_rounds: int = 60,
+    seed: int = 42,
+    min_round: int = 2,
+    dirichlet_alpha: float = 1.0,
+) -> PrimaryBenchmarkData:
     """Create a self-contained synthetic player-grouped dataset for quick single-model trials."""
     rng = np.random.default_rng(seed)
     strategies = ["prev_move_positive", "opponent_prev_move_nil", "win_nil_lose_positive"]
@@ -121,14 +127,14 @@ def _build_synthetic_benchmark_data(n_players: int = 24, n_rounds: int = 60, see
     players_df = pd.DataFrame(players)
     splits = create_primary_splits(players_df, n_cv_folds=3, random_seed=seed)
 
-    abs_df, feat_groups = build_causal_features(trials, window=5, alpha=1.0)
+    abs_df, feat_groups = build_causal_features(trials, window=5, alpha=dirichlet_alpha)
     z3_df, z3_feat_cols = build_z3_equivariant_features(abs_df, window=5)
     abs_feat_cols = [c for cols in feat_groups.values() for c in cols]
 
     abs_df = abs_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
     z3_df = z3_df.merge(splits[["player_id", "split", "cv_fold"]], on="player_id", how="left")
 
-    eval_mask = (abs_df["round_index"] >= 2) & (abs_df["is_valid_target"])
+    eval_mask = (abs_df["round_index"] >= min_round) & (abs_df["is_valid_target"])
     tr_mask = eval_mask & (abs_df["split"] == "train")
     va_mask = eval_mask & (abs_df["split"] == "val")
     te_mask = eval_mask & (abs_df["split"] == "test")
@@ -231,12 +237,15 @@ def run_single_model(
     trials_override: int | None = None,
     epochs_override: int | None = None,
     synthetic: bool = False,
+    cfg_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Train and evaluate a single registered model cleanly from the command line."""
     spec = get_model_spec(identifier)
-    cfg = load_config(ROOT)
+    cfg = cfg_override if cfg_override is not None else load_config(ROOT)
     seed = int(cfg["project"]["random_seed"])
     n_jobs = int(cfg["training"]["n_jobs"])
+    min_round = int(cfg["splits"]["primary_eval_min_round"])
+    dirichlet_alpha = float(cfg["features"].get("dirichlet_alpha", 1.0))
 
     if spec.model_id in ("ensemble_z3", "ensemble_z3_tempcal", "fixed_share_meta"):
         raise SystemExit(
@@ -249,7 +258,7 @@ def run_single_model(
     need_trials = spec.family == "Deep-Sequence"
     if synthetic:
         print(f"[train_model] Running '{spec.model_id}' on SYNTHETIC 24-player cohort (zero external data)...")
-        data = _build_synthetic_benchmark_data(seed=seed)
+        data = _build_synthetic_benchmark_data(seed=seed, min_round=min_round, dirichlet_alpha=dirichlet_alpha)
     else:
         proc_check = ROOT / cfg["data"]["processed_dir"] / "primary_features_w10.parquet"
         if not proc_check.exists():
@@ -267,11 +276,11 @@ def run_single_model(
     # 1. Baselines & Markov family (9 models)
     baseline_factories = {
         "uniform": lambda: UniformBaseline(),
-        "global_prior": lambda: GlobalPriorBaseline(alpha=1.0),
-        "player_online_freq": lambda: PlayerOnlineFreqBaseline(alpha=1.0),
-        "wsls_rule": lambda: WSLSRuleBaseline(alpha=1.0),
-        "markov1_own": lambda: PopulationMarkovChain(order=1, include_opp=False, alpha=1.0),
-        "markov1_joint": lambda: PopulationMarkovChain(order=1, include_opp=True, alpha=1.0),
+        "global_prior": lambda: GlobalPriorBaseline(alpha=dirichlet_alpha),
+        "player_online_freq": lambda: PlayerOnlineFreqBaseline(alpha=dirichlet_alpha),
+        "wsls_rule": lambda: WSLSRuleBaseline(alpha=dirichlet_alpha),
+        "markov1_own": lambda: PopulationMarkovChain(order=1, include_opp=False, alpha=dirichlet_alpha),
+        "markov1_joint": lambda: PopulationMarkovChain(order=1, include_opp=True, alpha=dirichlet_alpha),
         "markov2_joint": lambda: PopulationMarkovChain(order=2, include_opp=True, alpha=2.0),
         "vmm_z3": lambda: VariableOrderMarkovModel(alpha=2.0),
         "online_vmm": lambda: OnlineIndividualVMM(alpha=1.5),
@@ -285,8 +294,8 @@ def run_single_model(
         if isinstance(mdl, OnlineIndividualVMM):
             va_full = data.abs_df.loc[data.abs_df["split"] == "val"].copy().reset_index(drop=True)
             te_full = data.abs_df.loc[data.abs_df["split"] == "test"].copy().reset_index(drop=True)
-            p_va = mdl.predict_proba(va_full)[((va_full["round_index"] >= 2) & va_full["is_valid_target"]).values]
-            p_te = mdl.predict_proba(te_full)[((te_full["round_index"] >= 2) & te_full["is_valid_target"]).values]
+            p_va = mdl.predict_proba(va_full)[((va_full["round_index"] >= min_round) & va_full["is_valid_target"]).values]
+            p_te = mdl.predict_proba(te_full)[((te_full["round_index"] >= min_round) & te_full["is_valid_target"]).values]
         else:
             p_va = mdl.predict_proba(data.abs_df.loc[data.va_mask])
             p_te = mdl.predict_proba(data.abs_df.loc[data.te_mask])
@@ -426,19 +435,22 @@ def run_single_model(
             CausalRNNModel,
             CausalTransformerModel,
             build_trajectory_tensors,
+            set_torch_seed,
             train_sequence_model,
             train_tabular_mlp,
         )
 
         ns = neural_map[spec.model_id]
+        model_seed = seed + ns.seed_offset
         if ns.arch_type == "resmlp":
             epochs = epochs_override or (6 if synthetic else int(cfg["training"].get("mlp_epochs", 35)))
             patience = min(epochs, int(cfg["training"].get("mlp_patience", 6)))
+            mlp_batch_size = int(cfg["training"].get("mlp_batch_size", 256))
             if ns.is_z3:
                 p_va, p_te, _, fit_s, inf_s = train_tabular_mlp(
                     data.X_tr_z3, data.y_tr_z3, data.X_va_z3_fit, data.y_va_z3_fit, data.X_te_z3,
                     **ns.arch_kwargs, lr=ns.lr, weight_decay=ns.weight_decay,
-                    epochs=epochs, patience=patience, seed=seed + ns.seed_offset,
+                    batch_size=mlp_batch_size, epochs=epochs, patience=patience, seed=model_seed,
                     is_z3=True, ref_va=data.z3_df.loc[data.va_z3_mask, "ref_move"].values.astype(int), ref_te=data.ref_te,
                 )
                 if len(p_va) != len(data.y_va):
@@ -449,21 +461,22 @@ def run_single_model(
                 p_va, p_te, _, fit_s, inf_s = train_tabular_mlp(
                     data.X_tr, data.y_tr, data.X_va, data.y_va, data.X_te,
                     **ns.arch_kwargs, lr=ns.lr, weight_decay=ns.weight_decay,
-                    epochs=epochs, patience=patience, seed=seed + ns.seed_offset,
+                    batch_size=mlp_batch_size, epochs=epochs, patience=patience, seed=model_seed,
                 )
         else:
             epochs = epochs_override or (6 if synthetic else int(cfg["training"].get("seq_epochs", 70)))
             patience = min(epochs, int(cfg["training"].get("seq_patience", 12)))
             batch_size = int(cfg["training"].get("seq_batch_size", 16))
             seq_len = int(data.trials["round_index"].max())
-            tr_seq = build_trajectory_tensors(data.trials, data.splits, "train", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=2)
-            va_seq = build_trajectory_tensors(data.trials, data.splits, "val", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=2)
-            te_seq = build_trajectory_tensors(data.trials, data.splits, "test", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=2)
+            tr_seq = build_trajectory_tensors(data.trials, data.splits, "train", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=min_round)
+            va_seq = build_trajectory_tensors(data.trials, data.splits, "val", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=min_round)
+            te_seq = build_trajectory_tensors(data.trials, data.splits, "test", seq_len=seq_len, z3_mode=ns.is_z3, min_eval_round=min_round)
+            set_torch_seed(model_seed)
             model = CausalTransformerModel(**ns.arch_kwargs) if ns.arch_type == "transformer" else CausalRNNModel(**ns.arch_kwargs)
             p_va, p_te, _, fit_s, inf_s, _ = train_sequence_model(
                 model, tr_seq, va_seq, te_seq,
                 z3_mode=ns.is_z3, lr=ns.lr, weight_decay=ns.weight_decay,
-                batch_size=batch_size, epochs=epochs, patience=patience, seed=seed + ns.seed_offset,
+                batch_size=batch_size, epochs=epochs, patience=patience, seed=model_seed,
             )
         return evaluate_and_format_row(
             spec.display_name, spec.family, spec.frame,

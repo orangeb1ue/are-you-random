@@ -1,18 +1,33 @@
 # 你真的随机吗？石头剪刀布中的人类决策可预测性
 
-[English](README.md) · [流水线与核心创新](docs/PIPELINE.md) · [35 模型与调优导航](docs/MODELS.md) · [研究报告](research/REPORT_zh.md) · [核心结果](#核心研究结果按协议严格分列) · [单模型运行](#单独查看与运行任意模型35-模型注册表) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
+[English](README.md) · [流水线与核心创新](docs/PIPELINE.md) · [35 模型与调优导航](docs/MODELS.md) · [研究报告](research/REPORT_zh.md) · [完整结果](#完整研究结果按协议严格分列) · [模型索引与单跑](#模型索引与单模型运行35-模型注册表) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
 
 ## 研究概览
 
-本研究分析了 **289 名参与者的 86,552 次有效出拳**，考察个人出拳偏好、历史顺序和对手策略如何影响下一拳的可预测性。
+**机器能猜出你下一把出石头、剪刀还是布吗？**
+本研究基于 **289 名参与者的 86,552 次有效出拳**，系统考察个人偏好、历史顺序与对手策略如何共同决定人类决策的可预测性。
 
-在人机对局的 37 名独立测试玩家中，六模型融合的预测准确率为 **73.45%**。将仅用人机对局训练的 LightGBM 模型直接用于 53 对真人对局，预测准确率为 **49.12%**。两项结果均来自对历史记录的逐轮预测。
+> **73.45% 人机预测** ｜ **38.54% 乱序重训反证** ｜ **49.12% 真人对局零样本迁移**
 
-> **指标说明**　离线准确率衡量猜中下一拳的比例。实时对战胜率还取决于机器人的出拳策略和玩家的临场调整。
+![核心发现：7 类对手复杂度、真人对局零样本迁移与“理性可预测性悖论”（r = 0.792）](figures/fig06_rational_predictability_paradox.png)
+
+### 一眼看懂研究主线
+
+| 实验设定 | 准确率 | 回答的核心问题 |
+| :--- | ---: | :--- |
+| 均匀随机（理论精确值） | **33.33%** | 完全随机是什么水平？ |
+| 个人历史频率基线 | **38.14%** | 仅靠个人出拳偏好能预测多少？ |
+| 保留频率、打乱顺序后重训（5 次均值） | **38.54%** | 破坏时间顺序后还剩多少可预测信号？ |
+| 二阶联合马尔可夫 | **66.09%** | 短期人机互动历史有多重要？ |
+| LightGBM-Z₃（Optuna 调优） | **73.23%** | 更丰富的因果相对特征能进一步提升多少？ |
+| 跨未知机器人策略（7 折 LOSO） | **70.61%** | 换一种从未见过的对手策略还能预测吗？ |
+| 真人对局零样本迁移（53 对） | **49.12%** | 仅在人机中学到的规律能直接迁移到真人之间吗？ |
+
+> **指标说明**　离线准确率衡量在历史记录上猜中下一拳的比例。实时对战胜率还取决于机器人的出拳策略和玩家的临场调整。
 
 ---
 
-## 核心研究结果（按协议严格分列）
+## 完整研究结果（按协议严格分列）
 
 以下核心指标均与 [`results/reference/`](results/reference/) 中的审核聚合结果文件自动核对一致。全部 **35 个模型的定义文件、调优函数与运行命令** 见 **[`docs/MODELS.md`](docs/MODELS.md)**（对应 [`src/model_registry.py`](src/model_registry.py) 与 [`src/tuning.py`](src/tuning.py)）；完整统计检验与方法学审计见 [`research/REPORT_zh.md`](research/REPORT_zh.md) 和 [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md)。
 
@@ -60,9 +75,9 @@ pip install -r requirements-arena.txt
 
 ---
 
-## 单独查看与运行任意模型（35 模型注册表）
+## 模型索引与单模型运行（35 模型注册表）
 
-无需跑完整个复现脚本即可直接查阅或单跑任意一个模型与调优流程。全部 35 个模型均登记在 [`src/model_registry.py`](src/model_registry.py)，全部超参调优代码集中在 [`src/tuning.py`](src/tuning.py)，可通过 [`scripts/train_model.py`](scripts/train_model.py) 独立调用：
+无需跑完整个复现脚本即可查阅或测试单个模型与调优流程。**全部 35 个模型统一索引**在 [`src/model_registry.py`](src/model_registry.py)，全部超参调优代码集中在 [`src/tuning.py`](src/tuning.py)。通过 [`scripts/train_model.py`](scripts/train_model.py)，**35 个模型均可查询**（`--list` / `--info`），其中 **32 个基础模型支持独立运行**，**3 个组合/在线元模型**（2 组融合与 Fixed-Share）通过对应实验阶段（`step3` / `step5`）运行：
 
 ```bash
 # 查看全部 35 个模型的 ID、家族与调优代码位置（可按家族筛选）
@@ -72,11 +87,11 @@ python scripts/train_model.py --list --family Tuned-ML
 # 查看单个模型的源码定义位置、审计超参与公开基准指标
 python scripts/train_model.py --info lgbm_z3_tuned
 
-# 在真实处理后数据上单独运行某一个模型（支持固定超参或重新 Optuna 搜参）
+# 在真实处理后数据上独立运行基础模型（支持固定超参或重新 Optuna 搜参）
 python scripts/train_model.py --model lgbm_z3_tuned --mode fixed
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 10
 
-# 无需下载外部数据，使用合成数据约 3 秒快速试跑单模型与 Optuna 调参
+# 无需下载外部数据，使用合成数据快速试跑单模型（基线与树模型数秒完成，CPU 序列模型稍慢）
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 3 --synthetic
 python scripts/train_model.py --model causal_gru_z3 --synthetic --epochs 5
 ```

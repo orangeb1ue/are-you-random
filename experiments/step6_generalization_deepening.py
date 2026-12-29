@@ -37,6 +37,7 @@ from src.data_loader import BOT_STRATEGY_ORDER, compute_rps_outcome, save_json
 from src.deep_models import (
     CausalRNNModel,
     build_trajectory_tensors,
+    set_torch_seed,
     train_sequence_model,
 )
 from src.features import (
@@ -306,6 +307,7 @@ def run_loso_and_hierarchy(
         tr_seq = build_trajectory_tensors(trials, loso_split_df, "train", z3_mode=False, min_eval_round=min_round)
         va_seq = build_trajectory_tensors(trials, loso_split_df, "val", z3_mode=False, min_eval_round=min_round)
         te_seq = build_trajectory_tensors(trials, loso_split_df, "test", z3_mode=False, min_eval_round=min_round)
+        set_torch_seed(seed + s_idx)
         gru_m = CausalRNNModel(in_dim=27, hidden_dim=64, num_layers=2, dropout=0.25, rnn_type="gru")
         _, p_te_gru_seq, _, _, _, _ = train_sequence_model(
             gru_m, tr_seq, va_seq, te_seq,
@@ -594,6 +596,8 @@ def run_strengthened_controls_and_decomp(
     proc_dir: Path,
     res_dir: Path,
     preds_dir: Path,
+    default_window: int = 10,
+    dirichlet_alpha: float = 1.0,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """[S9-3] Repeated shuffling (R=10), fresh retrain controls (R=5), & regime signal decomposition."""
     print("\n=== [S9-3] Strengthened Randomness & Temporal-Dependency Controls ===")
@@ -626,8 +630,8 @@ def run_strengthened_controls_and_decomp(
     ctrl_rows = []
     for rep in range(test_shuffle_reps):
         st = build_surrogate(test_trials, "time_shuffled", seed + 1000 + rep)
-        sa, _ = build_causal_features(st, window=10, alpha=1.0)
-        sz, _ = build_z3_equivariant_features(sa, window=10)
+        sa, _ = build_causal_features(st, window=default_window, alpha=dirichlet_alpha)
+        sz, _ = build_z3_equivariant_features(sa, window=default_window)
         smask = (sa["round_index"] >= min_round) & (sa["is_valid_target"])
         sy = sa.loc[smask, "human_move"].values.astype(int)
         spid = sa.loc[smask, "player_id"].values
@@ -642,8 +646,8 @@ def run_strengthened_controls_and_decomp(
     for mode, label in [("time_shuffled", "Retrained_On_TimeShuffled"), ("uniform_iid", "Retrained_On_UniformIID")]:
         for rep in range(retrain_reps):
             st_all = build_surrogate(trials, mode, seed + 2000 + rep + (100 if mode == "uniform_iid" else 0))
-            sa, _ = build_causal_features(st_all, window=10, alpha=1.0)
-            sz, _ = build_z3_equivariant_features(sa, window=10)
+            sa, _ = build_causal_features(st_all, window=default_window, alpha=dirichlet_alpha)
+            sz, _ = build_z3_equivariant_features(sa, window=default_window)
             sz = sz.merge(splits[["player_id", "split"]], on="player_id", how="left")
             em = (sz["round_index"] >= min_round) & (sz["is_valid_target"])
             tr_m = em & (sz["split"] == "train") & (sz["target_z3"] >= 0)
@@ -845,6 +849,8 @@ def main() -> None:
     seed = int(cfg["project"]["random_seed"])
     n_jobs = int(cfg["training"]["n_jobs"])
     min_round = int(cfg["splits"]["primary_eval_min_round"])
+    default_window = int(cfg["features"].get("default_window", 10))
+    dirichlet_alpha = float(cfg["features"].get("dirichlet_alpha", 1.0))
     analysis_cfg = cfg.get("analysis", {})
     proc_dir = ROOT / cfg["data"]["processed_dir"]
     res_dir = ROOT / "results"
@@ -889,6 +895,7 @@ def main() -> None:
     run_strengthened_controls_and_decomp(
         trials, abs_df, z3_df, splits, dyad_z3, dyad_splits,
         z3_feat_cols, lgb_z3_params, analysis_cfg, min_round, seed, proc_dir, res_dir, preds_dir,
+        default_window=default_window, dirichlet_alpha=dirichlet_alpha,
     )
     did_meta = run_matched_did_and_survey(
         trials, s5_aha_cp, player_meta,

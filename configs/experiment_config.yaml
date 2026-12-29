@@ -1,11 +1,12 @@
 # =============================================================================
-# Are-You-Really-Random — Unified Live Experiment Parameter Console
+# Are-You-Really-Random — Unified Experiment Parameter Console
 # =============================================================================
-# Editing any parameter below takes effect directly on the next run:
-#   - data / splits / features   -> experiments/step1_prepare_data.py
-#   - training / tuning          -> src/tuning.py, experiments/step3_tune_and_train.py, scripts/train_model.py
-#   - neural_models              -> src/model_registry.py, experiments/step3_tune_and_train.py, scripts/train_model.py
-#   - analysis / evaluation      -> experiments/step4_ablations_and_stats.py, step5_online_meta_and_xai.py, step6_generalization_deepening.py
+# Core parameters consumed by the corresponding pipeline stages:
+#   - data / splits / features   -> step1, step2, step4, step6, scripts/train_model.py
+#   - training / tuning          -> src/tuning.py, step3, step5, step6, scripts/train_model.py
+#   - neural_models              -> src/model_registry.py, step3, step4, scripts/train_model.py
+#   - analysis / evaluation      -> step4, step5, step6
+# Note: changing data/splits/features or neural_models requires rerunning from Step 1 / Step 3.
 # =============================================================================
 
 project:

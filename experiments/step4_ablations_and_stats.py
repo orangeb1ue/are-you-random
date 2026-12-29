@@ -44,6 +44,7 @@ from src.metrics import (
     holm_bonferroni_adjust,
     paired_player_significance_test,
 )
+from src.model_registry import resolve_neural_model_specs
 from src.traditional_ml import fit_and_predict_tabular
 
 
@@ -123,6 +124,8 @@ def run_null_controls(
     min_round: int,
     seed: int,
     res_dir: Path,
+    default_window: int = 10,
+    dirichlet_alpha: float = 1.0,
 ) -> pd.DataFrame:
     """[S4-1] Synthetic null-control experiments: Uniform IID & within-player time-shuffled surrogates."""
     print("=== [S4-1] Running Synthetic Null-Control Experiments ===")
@@ -168,8 +171,8 @@ def run_null_controls(
 
     for mode, label in [("time_shuffled", "Time-Shuffled Surrogate"), ("uniform_iid", "Uniform IID Synthetic")]:
         surr_trials = make_surrogate_trials(mode)
-        surr_abs, _ = build_causal_features(surr_trials, window=10, alpha=1.0)
-        surr_z3, _ = build_z3_equivariant_features(surr_abs, window=10)
+        surr_abs, _ = build_causal_features(surr_trials, window=default_window, alpha=dirichlet_alpha)
+        surr_z3, _ = build_z3_equivariant_features(surr_abs, window=default_window)
         s_mask = (surr_abs["round_index"] >= min_round) & (surr_abs["is_valid_target"])
         sy = surr_abs.loc[s_mask, "human_move"].values.astype(int)
         spid = surr_abs.loc[s_mask, "player_id"].values
@@ -197,11 +200,12 @@ def run_window_sensitivity(
     window_eval_min_round: int,
     seed: int,
     res_dir: Path,
+    dirichlet_alpha: float = 1.0,
 ) -> pd.DataFrame:
     """[S4-2] Memory horizon / window length sweep on identical fixed subset (rounds >= 21)."""
     print(f"\n=== [S4-2] Running Memory Window Length Sweep (rounds >= {window_eval_min_round}) ===")
     max_w = max(window_sweep)
-    abs_w20, _ = build_causal_features(trials, window=max_w, alpha=1.0)
+    abs_w20, _ = build_causal_features(trials, window=max_w, alpha=dirichlet_alpha)
     z3_w20, _ = build_z3_equivariant_features(abs_w20, window=max_w)
     z3_w20 = z3_w20.merge(splits[["player_id", "split"]], on="player_id", how="left")
 
@@ -440,6 +444,8 @@ def run_dyads_external_validation(
     min_round: int,
     seed: int,
     res_dir: Path,
+    cfg: dict | None = None,
+    dirichlet_alpha: float = 1.0,
 ) -> dict:
     """[S4-5] External validation on 53 Human-vs-Human dyads (zero-shot transfer & in-domain CV)."""
     print("\n=== [S4-5] External Validation on Human-vs-Human Dyads (Zero-Shot & In-Domain) ===")
@@ -492,7 +498,8 @@ def run_dyads_external_validation(
     dyad_all_split_dummy = dyad_splits[["player_id"]].drop_duplicates().copy()
     dyad_all_split_dummy["split"] = "all"
     d_seq_z3 = build_trajectory_tensors(dyad_trials, dyad_all_split_dummy, "all", z3_mode=True, min_eval_round=min_round)
-    gru_z3 = CausalRNNModel(in_dim=23, hidden_dim=96, num_layers=2, dropout=0.25, rnn_type="gru")
+    gru_spec = next(s for s in resolve_neural_model_specs(cfg) if s.model_id == "causal_gru_z3")
+    gru_z3 = CausalRNNModel(**gru_spec.arch_kwargs)
     gru_z3.load_state_dict(torch.load(models_dir / "causal_gru_z3.pt", map_location="cpu", weights_only=True))
     gru_z3.eval()
     with torch.no_grad():
@@ -512,7 +519,7 @@ def run_dyads_external_validation(
     d_ref_te = dyad_z3.loc[d_te, "ref_move"].values.astype(int)
 
     record_dyad("Player Online Frequency", "InDomain-Test11Dyad", d_y_te, dyad_abs.loc[d_te, ["g1_own_freq_0", "g1_own_freq_1", "g1_own_freq_2"]].values, d_gid_te)
-    wsls_d = WSLSRuleBaseline(alpha=1.0).fit(dyad_abs.loc[d_tr])
+    wsls_d = WSLSRuleBaseline(alpha=dirichlet_alpha).fit(dyad_abs.loc[d_tr])
     record_dyad("WSLS Heuristic (In-Domain Dyads)", "InDomain-Test11Dyad", d_y_te, wsls_d.predict_proba(dyad_abs.loc[d_te]), d_gid_te)
 
     vmm_d = VariableOrderMarkovModel(alpha=2.0).fit(dyad_abs.loc[d_tr])
@@ -649,6 +656,8 @@ def main() -> None:
     n_jobs = int(cfg["training"]["n_jobs"])
     min_round = int(cfg["splits"]["primary_eval_min_round"])
     window_eval_min_round = int(cfg["splits"].get("window_eval_min_round", 21))
+    default_window = int(cfg["features"].get("default_window", 10))
+    dirichlet_alpha = float(cfg["features"].get("dirichlet_alpha", 1.0))
     window_sweep = list(cfg["features"].get("window_sweep", [1, 2, 3, 5, 8, 12, 20]))
     proc_dir = ROOT / cfg["data"]["processed_dir"]
     res_dir = ROOT / "results"
@@ -686,11 +695,20 @@ def main() -> None:
     ref_te = z3_df.loc[te_mask, "ref_move"].values.astype(int)
     lgb_z3_model = joblib.load(models_dir / "lgbm_z3_tuned.joblib")
 
-    run_null_controls(trials, abs_df, z3_df, splits, te_mask, z3_feat_cols, lgb_z3_model, min_round, seed, res_dir)
-    run_window_sensitivity(trials, splits, lgb_z3_params, window_sweep, window_eval_min_round, seed, res_dir)
+    run_null_controls(
+        trials, abs_df, z3_df, splits, te_mask, z3_feat_cols, lgb_z3_model,
+        min_round, seed, res_dir, default_window=default_window, dirichlet_alpha=dirichlet_alpha,
+    )
+    run_window_sensitivity(
+        trials, splits, lgb_z3_params, window_sweep, window_eval_min_round,
+        seed, res_dir, dirichlet_alpha=dirichlet_alpha,
+    )
     run_feature_group_ablations(z3_df, tr_z3_mask, va_z3_mask, te_mask, z3_feat_cols, lgb_z3_params, y_te, p_te_ids, ref_te, seed, res_dir)
     m_all183, nested_metrics = run_all183_oof_and_nested_cv(abs_df, z3_df, splits, z3_feat_cols, lgb_z3_params, min_round, seed, n_jobs, res_dir, preds_dir)
-    dyad_sig = run_dyads_external_validation(dyad_trials, dyad_abs, dyad_z3, dyad_splits, z3_feat_cols, lgb_z3_params, lgb_z3_model, models_dir, min_round, seed, res_dir)
+    dyad_sig = run_dyads_external_validation(
+        dyad_trials, dyad_abs, dyad_z3, dyad_splits, z3_feat_cols, lgb_z3_params, lgb_z3_model,
+        models_dir, min_round, seed, res_dir, cfg=cfg, dirichlet_alpha=dirichlet_alpha,
+    )
     run_paired_significance_tests(y_te, p_te_ids, preds_dir, seed, res_dir)
 
     save_json({"nested_oof": nested_metrics, "all183_oof_overall": m_all183, "dyad_significance": dyad_sig}, res_dir / "s4_summary_meta.json")

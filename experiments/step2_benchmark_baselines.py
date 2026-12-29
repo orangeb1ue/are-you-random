@@ -43,6 +43,7 @@ def main() -> None:
     seed = int(cfg["project"]["random_seed"])
     n_jobs = int(cfg["training"]["n_jobs"])
     min_round = int(cfg["splits"]["primary_eval_min_round"])
+    dirichlet_alpha = float(cfg["features"].get("dirichlet_alpha", 1.0))
 
     res_dir = ROOT / "results"
     preds_dir = res_dir / "preds"
@@ -76,11 +77,11 @@ def main() -> None:
     print("\n=== [Step 2] Running Baselines & Markov Models (9 models) ===")
     baselines = [
         ("Uniform Random", "Baseline", "Absolute", UniformBaseline()),
-        ("Global Empirical Prior", "Baseline", "Absolute", GlobalPriorBaseline(alpha=1.0)),
-        ("Player Online Frequency", "Baseline", "Online", PlayerOnlineFreqBaseline(alpha=1.0)),
-        ("WSLS Heuristic Rule", "Baseline", "Z3-Rule", WSLSRuleBaseline(alpha=1.0)),
-        ("Markov-1 (Own)", "Markov", "Absolute", PopulationMarkovChain(order=1, include_opp=False, alpha=1.0)),
-        ("Markov-1 (Joint Own+Opp)", "Markov", "Absolute", PopulationMarkovChain(order=1, include_opp=True, alpha=1.0)),
+        ("Global Empirical Prior", "Baseline", "Absolute", GlobalPriorBaseline(alpha=dirichlet_alpha)),
+        ("Player Online Frequency", "Baseline", "Online", PlayerOnlineFreqBaseline(alpha=dirichlet_alpha)),
+        ("WSLS Heuristic Rule", "Baseline", "Z3-Rule", WSLSRuleBaseline(alpha=dirichlet_alpha)),
+        ("Markov-1 (Own)", "Markov", "Absolute", PopulationMarkovChain(order=1, include_opp=False, alpha=dirichlet_alpha)),
+        ("Markov-1 (Joint Own+Opp)", "Markov", "Absolute", PopulationMarkovChain(order=1, include_opp=True, alpha=dirichlet_alpha)),
         ("Markov-2 (Joint Own+Opp)", "Markov", "Absolute", PopulationMarkovChain(order=2, include_opp=True, alpha=2.0)),
         ("Variable-Order Markov (VMM-Z3)", "Markov", "Z3-Equiv", VariableOrderMarkovModel(alpha=2.0)),
         ("Online Individual VMM", "Online-Only", "Online-Z3", OnlineIndividualVMM(alpha=1.5)),

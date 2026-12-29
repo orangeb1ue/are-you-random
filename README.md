@@ -1,20 +1,35 @@
 # Are You Really Random? Predicting Human Decisions in Rock-Paper-Scissors
 
-[简体中文](README.zh-CN.md) · [Pipeline & Innovations](docs/PIPELINE.md) · [35-Model & Tuning Map](docs/MODELS.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
+[简体中文](README.zh-CN.md) · [Pipeline & Innovations](docs/PIPELINE.md) · [35-Model & Tuning Map](docs/MODELS.md) · [Research report (中文)](research/REPORT_zh.md) · [Full Results](#full-benchmark-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
 
-## Study overview
+## Study Overview
 
-We analyzed **86,552 valid moves from 289 participants** to examine how individual preferences, move order and opponent strategy affect the predictability of the next move.
+**Can a machine predict your next move in Rock-Paper-Scissors?**
+Across **289 participants and 86,552 valid moves**, we investigate how personal preferences, sequential dependencies, and opponent strategies shape human predictability.
 
-The six-model ensemble predicted **73.45%** of moves correctly for 37 held-out players facing bots. A LightGBM model trained only on human–bot games achieved **49.12%** accuracy when applied directly to 53 human pairs. Both evaluations used recorded games.
+> **73.45% Human-vs-Bot Prediction** ｜ **38.54% Order-Shuffled Retrain Control** ｜ **49.12% Zero-Shot Human-vs-Human Transfer**
 
-> **Interpreting accuracy** — Offline accuracy measures how often the model predicts the next move correctly. Live win rates also depend on how the bot responds and how the player adapts.
+![Core Finding: Predictability across 7 bot complexity levels, Human-vs-Human zero-shot transfer, and the Rational Predictability Paradox (r = 0.792)](figures/fig06_rational_predictability_paradox.png)
+
+### The Research Story at a Glance
+
+| Experiment | Accuracy | What It Answers |
+| :--- | ---: | :--- |
+| Uniform random (theoretical) | **33.33%** | What does true randomness look like? |
+| Player online frequency | **38.14%** | How much comes from marginal personal move bias alone? |
+| Order-shuffled retrain (5× mean) | **38.54%** | How much signal remains once temporal order is destroyed? |
+| 2nd-order joint Markov chain | **66.09%** | How much comes from short-range interactive history? |
+| LightGBM-Z₃ (Optuna tuned) | **73.23%** | How much more do richer causal relative features capture? |
+| Unseen bot strategy (7-fold LOSO) | **70.61%** | Does predictability generalize to never-seen opponent strategies? |
+| Human-vs-Human zero-shot (53 dyads) | **49.12%** | Does a model trained only on bot games transfer to real humans? |
+
+> **Interpreting accuracy** — Offline accuracy measures how often the model predicts the next move on recorded games. Live win rates also depend on how the bot responds and how the player adapts.
 
 ---
 
-## Core Results (Protocols Strictly Separated)
+## Full Benchmark Results (Protocols Strictly Separated)
 
-All numbers below are synchronized directly from audited aggregate files under [`results/reference/`](results/reference/). For the exact source file, tuning routine, and CLI ID of every one of the 35 models, see **[`docs/MODELS.md`](docs/MODELS.md)** (and [`src/model_registry.py`](src/model_registry.py) / [`src/tuning.py`](src/tuning.py)). Full statistical tables and methodology audits live in [`research/REPORT_zh.md`](research/REPORT_zh.md) and [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md).
+All numbers below are synchronized directly from audited aggregate files under [`results/reference/`](results/reference/). For the exact source file, tuning routine, and CLI ID of all 35 registered models, see **[`docs/MODELS.md`](docs/MODELS.md)** (backed by [`src/model_registry.py`](src/model_registry.py) and [`src/tuning.py`](src/tuning.py)). Full statistical tables and methodology audits live in [`research/REPORT_zh.md`](research/REPORT_zh.md) and [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md).
 
 | Evaluation Protocol | Model / Control | Eval Rounds | Accuracy | Log Loss | Key Protocol Note |
 | :--- | :--- | ---: | ---: | ---: | :--- |
@@ -60,9 +75,9 @@ pip install -r requirements-arena.txt
 
 ---
 
-## Inspecting or Running a Single Model (35-Model Registry)
+## Inspecting & Running Models (35-Model Registry)
 
-You do **not** have to run the entire multi-stage pipeline to explore the models or Optuna tuning code. Every model is indexed in [`src/model_registry.py`](src/model_registry.py), all tuning routines live in [`src/tuning.py`](src/tuning.py), and [`scripts/train_model.py`](scripts/train_model.py) runs any model standalone:
+You do **not** have to run the entire multi-stage pipeline to explore the models or Optuna tuning code. **All 35 models are indexed** in [`src/model_registry.py`](src/model_registry.py) and all tuning routines live in [`src/tuning.py`](src/tuning.py). Via [`scripts/train_model.py`](scripts/train_model.py), all **35 models can be inspected** (`--list` / `--info`), **32 base models run standalone**, and the **3 multi-model combinators** (2 ensembles + Fixed-Share meta-predictor) run through their pipeline stages (`step3` / `step5`):
 
 ```bash
 # List all 35 models with their IDs, families, and tuning locations
@@ -72,11 +87,11 @@ python scripts/train_model.py --list --family Tuned-ML
 # Inspect source code pointers, audited hyperparameters, and reference metrics
 python scripts/train_model.py --info lgbm_z3_tuned
 
-# Run a single model on processed real data (fixed hyperparams OR fresh Optuna search)
+# Run a standalone base model on processed real data (fixed hyperparams OR fresh Optuna search)
 python scripts/train_model.py --model lgbm_z3_tuned --mode fixed
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 10
 
-# Try any single model in ~3 seconds with zero external data downloaded
+# Quick synthetic test without external data (a few seconds for baselines/trees; longer for CPU sequence models)
 python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 3 --synthetic
 python scripts/train_model.py --model causal_gru_z3 --synthetic --epochs 5
 ```

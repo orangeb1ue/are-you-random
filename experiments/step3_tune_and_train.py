@@ -54,6 +54,7 @@ from src.deep_models import (
     CausalRNNModel,
     CausalTransformerModel,
     build_trajectory_tensors,
+    set_torch_seed,
     train_sequence_model,
     train_tabular_mlp,
     verify_sequence_model_causality,
@@ -248,11 +249,12 @@ def _train_one_neural_model(
     if spec.arch_type == "resmlp":
         mlp_epochs = int(tr_cfg.get("mlp_epochs", 35))
         mlp_patience = int(tr_cfg.get("mlp_patience", 6))
+        mlp_batch_size = int(tr_cfg.get("mlp_batch_size", 256))
         if spec.is_z3:
             p_va, p_te, hist, fit_s, inf_s = train_tabular_mlp(
                 data.X_tr_z3, data.y_tr_z3, data.X_va_z3_fit, data.y_va_z3_fit, data.X_te_z3,
                 **spec.arch_kwargs, lr=spec.lr, weight_decay=spec.weight_decay,
-                epochs=mlp_epochs, patience=mlp_patience, seed=model_seed,
+                batch_size=mlp_batch_size, epochs=mlp_epochs, patience=mlp_patience, seed=model_seed,
                 is_z3=True, ref_va=data.z3_df.loc[data.va_z3_mask, "ref_move"].values.astype(int), ref_te=data.ref_te,
             )
             if len(p_va) != len(data.y_va):
@@ -263,13 +265,14 @@ def _train_one_neural_model(
         return train_tabular_mlp(
             data.X_tr, data.y_tr, data.X_va, data.y_va, data.X_te,
             **spec.arch_kwargs, lr=spec.lr, weight_decay=spec.weight_decay,
-            epochs=mlp_epochs, patience=mlp_patience, seed=model_seed,
+            batch_size=mlp_batch_size, epochs=mlp_epochs, patience=mlp_patience, seed=model_seed,
         )
 
     seq_epochs = int(tr_cfg.get("seq_epochs", 70))
     seq_patience = int(tr_cfg.get("seq_patience", 12))
     seq_batch_size = int(tr_cfg.get("seq_batch_size", 16))
     tr_seq, va_seq, te_seq = seq_bundles["z3" if spec.is_z3 else "abs"]
+    set_torch_seed(model_seed)
     net = CausalTransformerModel(**spec.arch_kwargs) if spec.arch_type == "transformer" else CausalRNNModel(**spec.arch_kwargs)
     p_va, p_te, hist, fit_s, inf_s, net = train_sequence_model(
         net, tr_seq, va_seq, te_seq,

@@ -280,3 +280,31 @@ def test_step4_to_step7_modular_functions_and_figure_ast():
                         assigned.add(alias.asname or alias.name.split(".")[0])
             assert sorted(used - assigned - allowed) == [], f"Undefined vars in {node.name}"
 
+
+def test_min_round_override_and_mlp_batch_size_wiring():
+    import copy
+    from scripts.train_model import run_single_model
+    from src.dataset_io import load_config
+
+    cfg_r3 = copy.deepcopy(load_config(ROOT))
+    cfg_r3["splits"]["primary_eval_min_round"] = 3
+    cfg_r3["training"]["mlp_batch_size"] = 64
+
+    row_vmm = run_single_model("online_vmm", synthetic=True, cfg_override=cfg_r3)
+    row_gru = run_single_model("causal_gru_z3", synthetic=True, epochs_override=2, cfg_override=cfg_r3)
+    row_mlp = run_single_model("resmlp_z3", synthetic=True, epochs_override=2, cfg_override=cfg_r3)
+
+    for row in (row_vmm, row_gru, row_mlp):
+        assert 0.0 <= row["test_acc"] <= 1.0
+        assert row["test_log_loss"] > 0.0
+
+
+def test_causal_gru_seed_determinism_across_repeated_runs():
+    from scripts.train_model import run_single_model
+
+    r1 = run_single_model("causal_gru_z3", synthetic=True, epochs_override=3)
+    r2 = run_single_model("causal_gru_z3", synthetic=True, epochs_override=3)
+    assert r1["test_acc"] == r2["test_acc"]
+    assert abs(r1["test_log_loss"] - r2["test_log_loss"]) < 1e-12
+
+
