@@ -156,7 +156,7 @@ python arena/server.py --host 127.0.0.1 --port 8765
 # Open http://127.0.0.1:8765/?lang=en  (or ?mode=classroom&lang=en)
 ```
 
-On Windows PowerShell you can also launch with `.\start_arena.ps1 -Port 8765`. Optional webcam hand-gesture recognition (Apache-2.0 MediaPipe WASM) is fetched only on demand via `python scripts/fetch_vision_assets.py`. For server-side detection, also run `python -m pip install ".[vision]"`. Keyboard and mouse play work without the vision packages.
+Optional webcam hand-gesture recognition (Apache-2.0 MediaPipe WASM) is fetched only on demand via `python scripts/fetch_vision_assets.py`. For server-side detection, also run `python -m pip install ".[vision]"`. Keyboard and mouse play work without the vision packages.
 
 Peeking marks the current round as revealed even if you turn Peek off or switch models before playing. Match outcomes include all rounds. Model rankings and blind scores include only unrevealed rounds.
 

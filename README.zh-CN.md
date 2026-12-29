@@ -153,7 +153,6 @@ python tests/test_arena_v6.py
 
 # 4. 启动本地服务（纯按键 1/2/3 或鼠标即可游玩，无需摄像头）
 python arena/server.py --host 127.0.0.1 --port 8765
-# Windows PowerShell 也可执行：.\start_arena.ps1 -Port 8765
 # 浏览器打开 http://127.0.0.1:8765/?mode=classroom&lang=zh （或 / 进入全部模式）
 ```
 
