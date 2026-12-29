@@ -35,7 +35,7 @@ evaluation:
   calibration_bins: 10
 
 training:
-  # Effective parameters synchronized with experiments/run_s3_tuning_and_dl.py & run_s9_deepening.py
+  # Effective parameters synchronized with experiments/step3_tune_and_train.py & step6_generalization_deepening.py
   n_jobs: 4
   optuna_trials_lgbm_z3: 30
   optuna_trials_lgbm_abs: 20     # Note: historical reference s3_optuna_lgbm_abs.csv had 16 Dev-CV trials

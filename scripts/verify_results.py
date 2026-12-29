@@ -279,19 +279,116 @@ def full_checks():
     yield "matched_did"
 
 
+def run_integrity_audit(allow_partial: bool = False, check_figures: bool = False) -> int:
+    """Verify split disjointness, zero forbidden features, strict causality, and generated artifacts."""
+    import sys
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+
+    from scripts.reproduce import stage_outputs
+    from src.deep_models import CausalRNNModel, CausalTransformerModel, verify_sequence_model_causality
+    from src.features import FORBIDDEN_SUBSTRINGS, verify_strict_causality
+    from src.splits import verify_split_integrity
+
+    proc_dir = ROOT / "data/processed"
+    fig_dir = ROOT / "figures"
+    checks: dict = {}
+
+    trials = pd.read_parquet(proc_dir / "primary_trials.parquet")
+    splits = pd.read_csv(proc_dir / "primary_splits.csv")
+    dyad_trials = pd.read_parquet(proc_dir / "dyads_trials.parquet")
+    dyad_splits = pd.read_csv(proc_dir / "dyads_splits.csv")
+
+    checks["primary_split_integrity"] = verify_split_integrity(trials, splits, group_col="player_id")
+    checks["dyad_split_integrity"] = verify_split_integrity(dyad_trials, dyad_splits, group_col="game_id")
+
+    s1 = read_json(RUN_DIR, "s1_data_audit_and_features.json")
+    all_feat_names = [c for grp in s1["feature_groups"].values() for c in grp] + s1["z3_feature_names"]
+    bad_hits = [c for c in all_feat_names if any(b in c for b in FORBIDDEN_SUBSTRINGS)]
+    require(len(bad_hits) == 0, f"Forbidden features found: {bad_hits}")
+    checks["zero_forbidden_features"] = True
+
+    checks["tabular_causality"] = verify_strict_causality(trials, window=10)
+    require(verify_sequence_model_causality(CausalRNNModel(27, 64, 2, 0.2, "gru"), 27), "GRU causality check failed")
+    require(verify_sequence_model_causality(CausalRNNModel(23, 64, 2, 0.2, "lstm"), 23), "LSTM causality check failed")
+    require(verify_sequence_model_causality(CausalTransformerModel(23, 64, 4, 2, 128, 0.2), 23), "Transformer causality check failed")
+    checks["neural_sequence_causality"] = True
+
+    stages = ["S2", "S3a", "S3b"] if allow_partial else ["S2", "S3a", "S3b", "S4", "S5"]
+    pred_audit = {}
+    for stage in stages:
+        for path in stage_outputs(stage, "fixed"):
+            if not path.endswith(".npz"):
+                continue
+            count = 54600 if stage == "S4" else (11046 if "_val_" in path else 11033)
+            with np.load(ROOT / path) as z:
+                keys = ["probs"] if stage in ("S4", "S5") else z.files
+                require(bool(keys), f"Empty prediction archive: {path}")
+                for key in keys:
+                    probabilities(z, key, count)
+                    pred_audit[f"{path}:{key}"] = True
+    checks["prediction_arrays_verified"] = len(pred_audit)
+
+    core_csvs = ["s1_bot_strategy_summary.csv", "s2_baseline_and_default_ml.csv", "s3_tuned_ml_and_dl.csv"]
+    extended_csvs = [
+        "s4_nested_oof_folds.csv", "s4_null_controls.csv", "s4_window_sweep.csv",
+        "s4_feature_ablations.csv", "s4_all183_by_bot_strategy.csv", "s4_dyads_external_validation.csv",
+        "s4_paired_significance_tests.csv", "s5_z3_sample_efficiency.csv",
+        "s5_online_adaptation_trajectory.csv", "s5_cluster_summary.csv",
+        "s5_shap_global_importance.csv", "s9_loso_by_strategy.csv", "s9_generalization_hierarchy.csv",
+        "s9_moderation_by_strategy.csv", "s9_strengthened_controls_summary.csv",
+        "s9_regime_signal_decomposition.csv",
+    ]
+    expected_csvs = core_csvs if allow_partial else (core_csvs + extended_csvs)
+    missing_csvs = [c for c in expected_csvs if not (RUN_DIR / c).exists() or (RUN_DIR / c).stat().st_size == 0]
+    require(len(missing_csvs) == 0, f"Missing/empty scientific CSVs: {missing_csvs}")
+    checks["scientific_csvs_verified"] = len(expected_csvs)
+
+    if check_figures:
+        expected_figs = [
+            "fig01_behavior_landscape", "fig02_model_benchmark", "fig03_z3_equivariance_innovation",
+            "fig04_optuna_and_dl_convergence", "fig05_null_controls_and_ablations",
+            "fig06_rational_predictability_paradox", "fig07_aha_changepoint_dynamics",
+            "fig08_online_adaptation_meta", "fig09_info_theory_and_calibration",
+            "fig10_player_phenotyping_and_survey", "fig11_shap_interpretability",
+            "fig12_loso_and_moderation", "fig13_controls_and_did",
+        ]
+        missing_figs = [
+            f"{stem}.{ext}"
+            for stem in expected_figs
+            for ext in ("png", "svg")
+            if not (fig_dir / f"{stem}.{ext}").exists() or (fig_dir / f"{stem}.{ext}").stat().st_size == 0
+        ]
+        require(len(missing_figs) == 0, f"Missing/empty figures: {missing_figs}")
+        checks["figures_verified"] = len(expected_figs) * 2
+
+    out_path = RUN_DIR / "s7_verification_report.json"
+    out_path.write_text(json.dumps(checks, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("=== [Verify] ALL SCIENTIFIC INTEGRITY & ANTI-LEAKAGE CHECKS PASSED ===")
+    print(json.dumps(checks, indent=2))
+    return 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Independently verify locally generated results against reference.")
+    parser = argparse.ArgumentParser(description="Independently verify locally generated results and scientific invariants.")
     parser.add_argument("--mode", choices=["baseline", "main", "full"], default="main")
-    parser.add_argument("--check-ref-only", action="store_true")
+    parser.add_argument("--check-ref-only", action="store_true", help="Only verify results/reference/ integrity.")
+    parser.add_argument("--check-integrity", action="store_true", help="Run anti-leakage, split, causality & artifact checks.")
+    parser.add_argument("--allow-partial", action="store_true", help="With --check-integrity: verify only Steps 1-3.")
+    parser.add_argument("--check-figures", action="store_true", help="With --check-integrity: also verify all 13 figures.")
     parser.add_argument("--report-out", type=Path, default=None)
     args = parser.parse_args()
+
+    if args.check_integrity:
+        return run_integrity_audit(allow_partial=args.allow_partial, check_figures=args.check_figures)
 
     checks: list[dict] = []
     try:
         checks.extend(check_reference_integrity())
 
         if not args.check_ref_only:
-            # 1. Verify S1 discrete invariants (must exist in results/, NOT results/reference/)
+            # 1. Verify Step 1 discrete invariants (must exist in results/, NOT results/reference/)
             s1_run_path = RUN_DIR / "s1_data_audit_and_features.json"
             if not s1_run_path.exists():
                 checks.append({"name": "S1_generated", "status": "FAIL", "detail": "results/s1_data_audit_and_features.json not found. Run scripts/reproduce.py first."})

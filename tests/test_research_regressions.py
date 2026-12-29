@@ -3,8 +3,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from experiments.run_s4_ablations_and_stats import nested_oof
-from experiments.run_s9_deepening import matched_did
+from experiments.step4_ablations_and_stats import nested_oof
+from experiments.step6_generalization_deepening import matched_did
 
 
 def test_outer_targets_cannot_change_their_predictions():

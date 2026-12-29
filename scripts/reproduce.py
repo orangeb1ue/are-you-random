@@ -319,27 +319,32 @@ def run_pipeline(args, manifest: dict) -> None:
         completed[name] = {"key": key, "outputs": outputs}
         save_cache()
 
-    def run(name, script, *flags):
-        manifest["steps"].append(run_step(name, [sys.executable, "experiments/" + script + ".py", *flags], ROOT))
+    def run_script(name, script_rel_path, *flags):
+        manifest["steps"].append(run_step(name, [sys.executable, script_rel_path, *flags], ROOT))
 
-    stage("S1", "run_s1_data_eda")
-    stage("S2", "run_s2_baselines_and_ml")
+    stage("S1", "step1_prepare_data")
+    stage("S2", "step2_benchmark_baselines")
     if args.mode == "baseline":
         return
     for part, name in [("ml", "S3a"), ("dl", "S3b")]:
-        stage(name, "run_s3_tuning_and_dl", "--part", part, "--tuning-mode", tuning)
+        stage(name, "step3_tune_and_train", "--part", part, "--tuning-mode", tuning)
     if args.mode == "main":
-        run("verify_core_integrity", "verify_reproducibility", "--allow-partial")
+        run_script("verify_core_integrity", "scripts/verify_results.py", "--check-integrity", "--allow-partial")
         return
-    stage("S4", "run_s4_ablations_and_stats")
-    stage("S5", "run_s5_innovations_and_xai")
+    stage("S4", "step4_ablations_and_stats")
+    stage("S5", "step5_online_meta_and_xai")
     if not args.skip_figures:
-        run("S6_figures", "run_s6_figures")
-    stage("S9_loso", "run_s9_deepening", "--part", "loso")
-    stage("S9_rest", "run_s9_deepening", "--part", "rest")
+        run_script("Step7_core_figures", "experiments/step7_plot_figures.py", "--group", "core")
+    stage("S9_loso", "step6_generalization_deepening", "--part", "loso")
+    stage("S9_rest", "step6_generalization_deepening", "--part", "rest")
     if not args.skip_figures:
-        run("S9_figures", "run_s9_figures")
-    run("verify_full_integrity", "verify_reproducibility", *([] if args.skip_figures else ["--check-figures"]))
+        run_script("Step7_deepening_figures", "experiments/step7_plot_figures.py", "--group", "deepening")
+    run_script(
+        "verify_full_integrity",
+        "scripts/verify_results.py",
+        "--check-integrity",
+        *([] if args.skip_figures else ["--check-figures"]),
+    )
 
 
 def main() -> int:
@@ -348,11 +353,11 @@ def main() -> int:
         "--mode",
         choices=["smoke", "baseline", "main", "full"],
         required=True,
-        help="smoke (synthetic), baseline (S1-S2), main (S1-S3 fixed hyperparams), full (S1-S9 fresh search).",
+        help="smoke (synthetic), baseline (Steps 1-2), main (Steps 1-3 fixed hyperparams), full (Steps 1-7 fresh search).",
     )
     parser.add_argument("--local-mirror", type=Path, default=None, help="Optional local mirror dir for download_data.py.")
     parser.add_argument("--resume", action="store_true", help="Reuse compatible stages with complete, unchanged outputs.")
-    parser.add_argument("--skip-figures", action="store_true", help="In full mode, skip figure generation (S6/S9-fig).")
+    parser.add_argument("--skip-figures", action="store_true", help="In full mode, skip figure generation (Step 7).")
     args = parser.parse_args()
 
     t_start = time.perf_counter()

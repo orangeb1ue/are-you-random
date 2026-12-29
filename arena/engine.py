@@ -41,6 +41,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.calibration import apply_temperature_scaling
 from src.data_loader import INT_TO_MOVE, compute_rps_outcome
 from src.deep_models import CausalRNNModel, TabularResMLP
 from src.features import (
@@ -124,15 +125,6 @@ GAUNTLET_ORDER = [
     "ensemble_z3",
     "fixed_share_meta",
 ]
-
-
-def _apply_temperature(p: np.ndarray, temp: float) -> np.ndarray:
-    p = np.clip(np.asarray(p, dtype=np.float64), 1e-6, 1.0)
-    p = p / p.sum()
-    logits = np.log(p) / max(0.05, float(temp))
-    logits -= logits.max()
-    e = np.exp(logits)
-    return e / e.sum()
 
 
 def _entropy3(p: np.ndarray) -> float:
@@ -572,7 +564,7 @@ class ArenaModelHub:
             "causal_gru_abs": p_ga,
         }
         p_ens_raw = sum(float(self.ens_weights.get(k, 0.0)) * comp[k] for k in comp)
-        p_ens = _apply_temperature(p_ens_raw, self.ens_temp)
+        p_ens = apply_temperature_scaling(p_ens_raw, self.ens_temp, min_temp=0.05)
 
         return (
             {

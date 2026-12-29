@@ -37,7 +37,7 @@ def test_resume_checks_protocol_and_all_dependencies(monkeypatch, tmp_path):
     monkeypatch.setattr(reproduce, "ROOT", tmp_path)
     for folder in ("configs", "experiments", "results"):
         (tmp_path / folder).mkdir()
-    for script in (root / "experiments").glob("run_*.py"):
+    for script in (root / "experiments").glob("step*.py"):
         (tmp_path / "experiments" / script.name).write_text(script.name)
     cfg = tmp_path / "configs/test.yaml"
     cfg.write_text("v1")

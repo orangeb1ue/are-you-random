@@ -1,6 +1,6 @@
 # 你真的随机吗？石头剪刀布中的人类决策可预测性
 
-[English](README.md) · [研究报告](research/REPORT_zh.md) · [核心结果](#核心研究结果按协议严格分列) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
+[English](README.md) · [35 模型与调优导航](docs/MODELS.md) · [研究报告](research/REPORT_zh.md) · [核心结果](#核心研究结果按协议严格分列) · [单模型运行](#单独查看与运行任意模型35-模型注册表) · [实验复现](#复现研究实验) · [本地竞技场](#运行本地完整-python-竞技场)
 
 ## 研究概览
 
@@ -14,7 +14,7 @@
 
 ## 核心研究结果（按协议严格分列）
 
-以下核心指标均与 [`results/reference/`](results/reference/) 中的审核聚合结果文件自动核对一致。完整 35 组排行榜、统计检验与讨论见 [`research/REPORT_zh.md`](research/REPORT_zh.md) 和 [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md)。
+以下核心指标均与 [`results/reference/`](results/reference/) 中的审核聚合结果文件自动核对一致。全部 **35 个模型的定义文件、调优函数与运行命令** 见 **[`docs/MODELS.md`](docs/MODELS.md)**（对应 [`src/model_registry.py`](src/model_registry.py) 与 [`src/tuning.py`](src/tuning.py)）；完整统计检验与方法学审计见 [`research/REPORT_zh.md`](research/REPORT_zh.md) 和 [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md)。
 
 | 数据环境与协议 | 模型 / 对照方法 | 样本数 | 准确率 | 对数损失 | 协议与统计说明 |
 | :--- | :--- | ---: | ---: | ---: | :--- |
@@ -39,8 +39,8 @@
 
 | 对比维度 | 离线研究 (`experiments/`) | 本地 AI 竞技场 (`arena/`) |
 | :--- | :--- | :--- |
-| **运行环境** | 可从头复现的 Python S1–S9 实验脚本（`src/`、`experiments/`、`scripts/`） | 本地 Flask 服务（`arena/server.py`），支持中英文切换、按键 `1/2/3` 或可选摄像头 |
-| **模型构成** | 35 组系统对照：马尔可夫、243/252 维树模型、ResMLP、Causal-GRU/LSTM/Transformer、六模型校准融合与 Fixed-Share | 5 大全量预训练模型（LightGBM-Z₃、XGBoost-Z₃、ResMLP-Z₃、双路 Causal-GRU）+ 现场个人 LightGBM 微调 + 6 专家 Fixed-Share |
+| **运行环境** | 模块化 `step1`–`step7` Python 实验流水线（`src/`、`experiments/`、`scripts/`） | 本地 Flask 服务（`arena/server.py`），支持中英文切换、按键 `1/2/3` 或可选摄像头 |
+| **模型构成** | 35 个统一注册模型（[`docs/MODELS.md`](docs/MODELS.md)）：马尔可夫、243/252 维树模型、ResMLP、Causal-GRU/LSTM/Transformer、六模型校准融合与 Fixed-Share | 5 大全量预训练模型（LightGBM-Z₃、XGBoost-Z₃、ResMLP-Z₃、双路 Causal-GRU）+ 现场个人 LightGBM 微调 + 6 专家 Fixed-Share |
 | **数据划分与计分** | 按整人分层 `109 / 37 / 37`（人机 54,600 轮）与按整对 53 对真人（31,669 轮）；第 2 轮起计分 | 合并 289 人按人/按对 `82/18` 划分训练；5 种互动模式，第 1 局起计分 |
 | **验证边界** | 在已记录的对局上逐轮预测下一拳 | 课堂演示、直接挑战、学我 N 局再战、六模型车轮战、随机性极限体检与可选本地 WASM 手势 |
 
@@ -60,6 +60,29 @@ pip install -r requirements-arena.txt
 
 ---
 
+## 单独查看与运行任意模型（35 模型注册表）
+
+无需跑完整个复现脚本即可直接查阅或单跑任意一个模型与调优流程。全部 35 个模型均登记在 [`src/model_registry.py`](src/model_registry.py)，全部超参调优代码集中在 [`src/tuning.py`](src/tuning.py)，可通过 [`scripts/train_model.py`](scripts/train_model.py) 独立调用：
+
+```bash
+# 查看全部 35 个模型的 ID、家族与调优代码位置（可按家族筛选）
+python scripts/train_model.py --list
+python scripts/train_model.py --list --family Tuned-ML
+
+# 查看单个模型的源码定义位置、审计超参与公开基准指标
+python scripts/train_model.py --info lgbm_z3_tuned
+
+# 在真实处理后数据上单独运行某一个模型（支持固定超参或重新 Optuna 搜参）
+python scripts/train_model.py --model lgbm_z3_tuned --mode fixed
+python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 10
+
+# 无需下载外部数据，使用合成数据约 3 秒快速试跑单模型与 Optuna 调参
+python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 3 --synthetic
+python scripts/train_model.py --model causal_gru_z3 --synthetic --epochs 5
+```
+
+---
+
 ## 复现研究实验
 
 为遵守上游许可与保护受试者隐私，本仓库**不再分发原始逐轮日志或个人问卷文本**。通过 `scripts/download_data.py` 获取固定上游提交并核对 SHA-256（详见 [`data/README.md`](data/README.md)）：
@@ -71,22 +94,22 @@ python scripts/reproduce.py --mode smoke
 # 2. 获取固定版本上游数据并校验 SHA-256
 python scripts/download_data.py
 
-# 3. 基线实验复现（S1 清洗切分 + S2 全部 19 组基准）
+# 3. 基线实验复现（Step 1 清洗切分 + Step 2 全部 19 组基准）
 python scripts/reproduce.py --mode baseline
 
-# 4. 核心成果复现（S1–S3：使用审计后的固定超参从零重训全部树模型与 PyTorch 深度模型，
+# 4. 核心成果复现（Steps 1–3：使用审计后的固定超参从零重训全部树模型与 PyTorch 深度模型，
 #    在验证集重新拟合融合权重与校准温度，在测试集独立评估）
 python scripts/reproduce.py --mode main
 python scripts/verify_results.py --mode main
 
-# 5. 全量研究复现（S1–S9：重新 Optuna 搜参、消融、SHAP、LOSO、乱序重训、DiD 与全部图表）
+# 5. 全量研究复现（Steps 1–7：重新 Optuna 搜参、消融、SHAP、LOSO、乱序重训、DiD 与全部图表）
 python scripts/reproduce.py --mode full --resume
 python scripts/verify_results.py --mode full
 ```
 
-`--resume` 会校验各阶段的代码、参数、运行环境和产物哈希。由 `main` 转入 `full` 时，兼容的 S1、S2 可复用，S3 重新搜参，后续阶段随之重跑。表中数值来自固定参考结果，重新搜参时可能略有变化。
+`--resume` 会校验各阶段的代码、参数、运行环境和产物哈希。由 `main` 转入 `full` 时，兼容的 Step 1、Step 2 可复用，Step 3 重新搜参，后续阶段随之重跑。表中数值来自固定参考结果，重新搜参时可能略有变化。
 
-安装科研及竞技场依赖后，可运行以下测试，无需外部数据或权重。
+安装科研及竞技场依赖后，可运行以下测试，无需外部数据或权重：
 
 ```bash
 python -m pip install pytest
@@ -131,15 +154,35 @@ python arena/server.py --host 127.0.0.1 --port 8765
 .
 ├── README.md                     # 英文项目首页
 ├── README.zh-CN.md               # 中文项目首页
+├── docs/MODELS.md                # 35 模型完整地图与超参调优代码导航
 ├── LICENSE                       # MIT License (Copyright (c) 2026 orangeblue)
 ├── CITATION.cff                  # 引用元数据
 ├── THIRD_PARTY_NOTICES.md        # 上游数据与第三方组件归属说明
 ├── pyproject.toml                # 项目打包与可选依赖配置
-├── configs/                      # 统一实验配置、固定数据校验清单与固定超参
-├── src/                          # 数据清洗、按人切分、因果/Z3 特征、基线与深度学习模型
-├── experiments/                  # S1–S6、S9 科研实验脚本与完整性校验
-├── scripts/                      # download_data.py、reproduce.py、verify_results.py、fetch_vision_assets.py
-├── tests/                        # 科研流水线单元测试与 Arena V6 验收测试
+├── configs/                      # 统一实验配置、固定数据校验清单与审计超参
+├── src/                          # 核心算法库：
+│   ├── data_loader.py            #   数据清洗与石头剪刀布胜负规则
+│   ├── splits.py                 #   按人/按对严格分组切分
+│   ├── features.py               #   252 维绝对因果特征与 243 维 Z3 等变特征
+│   ├── baselines.py              #   9 个理论/马尔可夫/在线个体基线
+│   ├── traditional_ml.py         #   传统 ML 默认工厂、训练与分组交叉验证
+│   ├── deep_models.py            #   Residual-MLP、Causal-GRU/LSTM、Causal-Transformer
+│   ├── innovation.py             #   Fixed-Share 在线元学习、顿悟变点、信息论与聚类
+│   ├── tuning.py                 #   全部超参调优入口（网格搜索 + Optuna TPE + Fixed-Share）
+│   ├── calibration.py            #   温度校准与单纯形融合（离线科研与 Arena 共用）
+│   ├── model_registry.py         #   35 模型统一注册表与 Step 3 声明式配置
+│   ├── dataset_io.py             #   公共数据加载、划分掩码与指标行格式化
+│   └── metrics.py / viz_style.py #   整群 Bootstrap 置信区间、Holm 检验与绘图样式
+├── experiments/                  # 清晰 7 步可复现实验流水线：
+│   ├── step1_prepare_data.py             # 数据清洗、分组切分、因果/Z3 特征与 EDA
+│   ├── step2_benchmark_baselines.py      # 19 组基线、马尔可夫与默认传统 ML
+│   ├── step3_tune_and_train.py           # 6 组调优 ML + 7 组深度模型 + 2 组融合（15 模型）
+│   ├── step4_ablations_and_stats.py      # 对照实验、消融、嵌套 OOF、真人迁移与显著性检验
+│   ├── step5_online_meta_and_xai.py      # Fixed-Share（第 35 模型）、样本效率、变点、聚类与 SHAP
+│   ├── step6_generalization_deepening.py # 7 折 LOSO、复杂度调节效应、重训对照与轮次匹配 DiD
+│   └── step7_plot_figures.py             # 统一生成全部 13 张论文图表（--group core|deepening|all）
+├── scripts/                      # train_model.py、download_data.py、reproduce.py、verify_results.py
+├── tests/                        # 科研流水线、注册表/调优、回归与 Arena V6 验收测试
 ├── data/README.md                # 固定提交号、SHA-256 校验与取数说明
 ├── results/reference/            # 脱敏聚合参考结果（零个人 UUID）
 ├── figures/                      # 可重建科研图表（PNG & SVG）与中英文竞技场实测画面

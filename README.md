@@ -1,6 +1,6 @@
 # Are You Really Random? Predicting Human Decisions in Rock-Paper-Scissors
 
-[简体中文](README.zh-CN.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
+[简体中文](README.zh-CN.md) · [35-Model & Tuning Map](docs/MODELS.md) · [Research report (中文)](research/REPORT_zh.md) · [Results](#core-results-protocols-strictly-separated) · [Reproduction](#reproducing-the-research) · [Local Arena](#running-the-local-full-python-arena)
 
 ## Study overview
 
@@ -14,7 +14,7 @@ The six-model ensemble predicted **73.45%** of moves correctly for 37 held-out p
 
 ## Core Results (Protocols Strictly Separated)
 
-All numbers below are synchronized directly from audited aggregate files under [`results/reference/`](results/reference/). Full 35-model tables, statistical tests, and methodology audits live in [`research/REPORT_zh.md`](research/REPORT_zh.md) and [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md).
+All numbers below are synchronized directly from audited aggregate files under [`results/reference/`](results/reference/). For the exact source file, tuning routine, and CLI ID of every one of the 35 models, see **[`docs/MODELS.md`](docs/MODELS.md)** (and [`src/model_registry.py`](src/model_registry.py) / [`src/tuning.py`](src/tuning.py)). Full statistical tables and methodology audits live in [`research/REPORT_zh.md`](research/REPORT_zh.md) and [`research/AUDIT_AND_REPRODUCIBILITY.md`](research/AUDIT_AND_REPRODUCIBILITY.md).
 
 | Evaluation Protocol | Model / Control | Eval Rounds | Accuracy | Log Loss | Key Protocol Note |
 | :--- | :--- | ---: | ---: | ---: | :--- |
@@ -39,8 +39,8 @@ All numbers below are synchronized directly from audited aggregate files under [
 
 | Dimension | Offline research (`experiments/`) | Local Arena (`arena/`) |
 | :--- | :--- | :--- |
-| **Runtime** | Reproducible Python S1–S9 scripts (`src/`, `experiments/`, `scripts/`) | Local Flask server (`arena/server.py`, English & Chinese UI, keys `1/2/3` or optional webcam) |
-| **Models** | 35 benchmark models: Markov, 243/252-d GBDTs, ResMLP, Causal-GRU/LSTM/Transformer, 6-model calibrated ensemble, Fixed-Share | 5 full pretrained models (LightGBM-Z₃, XGBoost-Z₃, ResMLP-Z₃, dual Causal-GRU) + live personal LightGBM fine-tuning + 6-expert Fixed-Share |
+| **Runtime** | Modular `step1`–`step7` Python pipeline (`src/`, `experiments/`, `scripts/`) | Local Flask server (`arena/server.py`, English & Chinese UI, keys `1/2/3` or optional webcam) |
+| **Models** | 35 registered models ([`docs/MODELS.md`](docs/MODELS.md)): Markov, 243/252-d GBDTs, ResMLP, Causal-GRU/LSTM/Transformer, calibrated ensemble & Fixed-Share | 5 full pretrained models (LightGBM-Z₃, XGBoost-Z₃, ResMLP-Z₃, dual Causal-GRU) + live personal LightGBM fine-tuning + 6-expert Fixed-Share |
 | **Data & Split** | Player-grouped `109 / 37 / 37` (`hm_rps_public`, 54,600 eval rounds) & dyad-grouped 53 pairs (`rps-dyads`, 31,669 rounds); scored `t >= 2` | Combined 289 humans (`82/18` player/dyad-grouped split); 5 interactive modes scored from Round 1 |
 | **Scope** | Next-move prediction on recorded games | Classroom demo, direct duel, learn-then-fight, 6-model gauntlet, randomness checkup, optional WASM hand-gesture input |
 
@@ -60,6 +60,29 @@ pip install -r requirements-arena.txt
 
 ---
 
+## Inspecting or Running a Single Model (35-Model Registry)
+
+You do **not** have to run the entire multi-stage pipeline to explore the models or Optuna tuning code. Every model is indexed in [`src/model_registry.py`](src/model_registry.py), all tuning routines live in [`src/tuning.py`](src/tuning.py), and [`scripts/train_model.py`](scripts/train_model.py) runs any model standalone:
+
+```bash
+# List all 35 models with their IDs, families, and tuning locations
+python scripts/train_model.py --list
+python scripts/train_model.py --list --family Tuned-ML
+
+# Inspect source code pointers, audited hyperparameters, and reference metrics
+python scripts/train_model.py --info lgbm_z3_tuned
+
+# Run a single model on processed real data (fixed hyperparams OR fresh Optuna search)
+python scripts/train_model.py --model lgbm_z3_tuned --mode fixed
+python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 10
+
+# Try any single model in ~3 seconds with zero external data downloaded
+python scripts/train_model.py --model lgbm_z3_tuned --mode search --trials 3 --synthetic
+python scripts/train_model.py --model causal_gru_z3 --synthetic --epochs 5
+```
+
+---
+
 ## Reproducing the Research
 
 Raw participant logs are never redistributed in this repository; `scripts/download_data.py` fetches exact pinned upstream commits (`hm_rps_public@77edd3a54741` and `rps-dyads@a628d10631cd`) and checks SHA-256 hashes (see [`data/README.md`](data/README.md)).
@@ -71,22 +94,22 @@ python scripts/reproduce.py --mode smoke
 # 2. Fetch pinned upstream datasets & verify SHA-256 checksums
 python scripts/download_data.py
 
-# 3. Baseline reproduction (S1 cleaning/splits/features + S2 19 baselines)
+# 3. Baseline reproduction (Step 1 cleaning/splits/features + Step 2 19 baselines)
 python scripts/reproduce.py --mode baseline
 
-# 4. Main reproduction (S1-S3: retrains all tuned ML & PyTorch deep models from scratch
+# 4. Main reproduction (Steps 1–3: retrains all tuned ML & PyTorch deep models from scratch
 #    with audited fixed hyperparameters, re-fits Val ensemble & calibration, evaluates Test)
 python scripts/reproduce.py --mode main
 python scripts/verify_results.py --mode main
 
-# 5. Full research reproduction (S1-S9 with fresh Optuna search, ablations, XAI, LOSO, controls, figures)
+# 5. Full research reproduction (Steps 1–7 with fresh Optuna search, ablations, XAI, LOSO, controls, figures)
 python scripts/reproduce.py --mode full --resume
 python scripts/verify_results.py --mode full
 ```
 
-`--resume` checks code, arguments, environment and output hashes. Switching from `main` to `full` can reuse compatible S1 and S2 runs. S3 runs a fresh search and downstream stages rerun. Search results can differ slightly from the reference table.
+`--resume` checks code, arguments, environment and output hashes. Switching from `main` to `full` can reuse compatible Step 1 and Step 2 runs. Step 3 runs a fresh search and downstream steps rerun. Search results can differ slightly from the reference table.
 
-With both research and Arena dependencies installed, run the tests without datasets or weights.
+With both research and Arena dependencies installed, run the tests without datasets or weights:
 
 ```bash
 python -m pip install pytest
@@ -130,18 +153,38 @@ Peeking marks the current round as revealed even if you turn Peek off or switch 
 .
 ├── README.md                     # English entry point
 ├── README.zh-CN.md               # Chinese entry point
+├── docs/MODELS.md                # Complete 35-model directory & hyperparameter tuning map
 ├── LICENSE                       # MIT License (Copyright (c) 2026 orangeblue)
 ├── CITATION.cff                  # Citation metadata
 ├── THIRD_PARTY_NOTICES.md        # Upstream data & third-party runtime attributions
 ├── pyproject.toml                # Installable package & optional dependency groups
-├── configs/                      # Synchronized experiment config, pinned data manifest, fixed hyperparams
-├── src/                          # Data cleaning, group splits, causal & Z3 features, models, metrics
-├── experiments/                  # S1–S6, S9 scientific experiment scripts & integrity verification
-├── scripts/                      # download_data.py, reproduce.py, verify_results.py, fetch_vision_assets.py
-├── tests/                        # Research pipeline unit tests & Arena V6 acceptance tests
+├── configs/                      # Experiment config, pinned data manifest, audited fixed hyperparams
+├── src/                          # Core library:
+│   ├── data_loader.py            #   Dataset cleaning & RPS payoff rules
+│   ├── splits.py                 #   Strict player-grouped & dyad-grouped splitting
+│   ├── features.py               #   Strictly causal 252-d absolute & 243-d Z3 equivariant features
+│   ├── baselines.py              #   9 analytical, Markov & online individual baselines
+│   ├── traditional_ml.py         #   Default ML factories, tabular fitting & grouped CV
+│   ├── deep_models.py            #   Residual-MLP, Causal-GRU/LSTM, Causal-Transformer
+│   ├── innovation.py             #   Fixed-Share online meta-predictor, changepoints, info theory, clustering
+│   ├── tuning.py                 #   ALL hyperparameter optimization (Grid + Optuna TPE + Fixed-Share)
+│   ├── calibration.py            #   Temperature scaling & simplex ensembling (shared by research & Arena)
+│   ├── model_registry.py         #   Canonical 35-model registry & declarative Step-3 specs
+│   ├── dataset_io.py             #   Shared benchmark loading, split masks & evaluation formatting
+│   └── metrics.py / viz_style.py #   Cluster bootstrap CIs, Holm tests & publication plot styling
+├── experiments/                  # Clean 7-step reproducible research pipeline:
+│   ├── step1_prepare_data.py             # Cleaning, splits, causal & Z3 features, EDA
+│   ├── step2_benchmark_baselines.py      # 19 baseline, Markov & default ML models
+│   ├── step3_tune_and_train.py           # 6 tuned ML + 7 PyTorch DL + 2 ensembles (15 models)
+│   ├── step4_ablations_and_stats.py      # Controls, ablations, nested OOF, dyads, Holm tests
+│   ├── step5_online_meta_and_xai.py      # Fixed-Share (#35), sample efficiency, Aha!, clusters, TreeSHAP
+│   ├── step6_generalization_deepening.py # 7-fold LOSO, moderation, retrained controls, matched DiD
+│   └── step7_plot_figures.py             # All 13 publication figures (--group core|deepening|all)
+├── scripts/                      # train_model.py, download_data.py, reproduce.py, verify_results.py
+├── tests/                        # Unit, registry/tuning, regression & Arena V6 acceptance tests
 ├── data/README.md                # Pinned commits, SHA-256 checksums, acquisition guide
 ├── results/reference/            # Sanitized aggregate reference tables (zero player UUIDs)
-├── figures/                      # Rebuildable research figures (PNG & SVG) + live Arena previews (EN/ZH)
+├── figures/                      # Rebuildable research figures (PNG & SVG) + live Arena previews
 ├── research/                     # Full report (ZH) and audit/reproducibility specification
 ├── arena/                        # Full local Flask RPS AI Arena (bilingual EN/ZH UI) & training pipeline
 └── .github/workflows/ci.yml      # Automated CI test & smoke-check workflow

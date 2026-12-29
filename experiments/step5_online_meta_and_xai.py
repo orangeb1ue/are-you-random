@@ -1,4 +1,4 @@
-"""Stage S5: Original Research Innovations, Online Adaptive Meta-Learning, Aha! Changepoints, Info Theory, Clustering & SHAP."""
+"""Step 5: Original Research Innovations, Fixed-Share Online Meta (#35), Aha! Changepoints, Info Theory, Clustering & SHAP."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import joblib
 import lightgbm as lgb
@@ -33,6 +34,7 @@ from src.metrics import (
     paired_player_significance_test,
 )
 from src.traditional_ml import fit_and_predict_tabular
+from src.tuning import FIXED_SHARE_INIT_WEIGHTS, tune_fixed_share
 
 
 def main() -> None:
@@ -195,15 +197,11 @@ def main() -> None:
         "Online_FastForget": p_te_ff,
     }
 
-    # Tune (eta, share_alpha) strictly on Validation players ONLY!
-    best_cfg = {"eta": 0.2, "share_alpha": 0.02, "val_ll": 999.0}
-    init_w = np.array([0.35, 0.35, 0.15, 0.10, 0.05])
-    for eta in [0.10, 0.20, 0.35, 0.50, 0.75]:
-        for sa in [0.005, 0.02, 0.05]:
-            p_v, _, _ = run_fixed_share_meta_predictor(val_meta_df, va_experts, eta=eta, share_alpha=sa, init_weights=init_w)
-            ev = evaluate_predictions(y_va, p_v, p_va_ids, n_bootstrap=200, seed=seed)
-            if ev["log_loss"] < best_cfg["val_ll"]:
-                best_cfg = {"eta": eta, "share_alpha": sa, "val_ll": ev["log_loss"], "val_acc": ev["accuracy"]}
+    # Tune (eta, share_alpha) strictly on Validation players ONLY via src/tuning.py!
+    init_w = np.array(FIXED_SHARE_INIT_WEIGHTS, dtype=np.float64)
+    best_cfg = tune_fixed_share(
+        val_meta_df, va_experts, y_va, p_va_ids, init_weights=init_w, seed=seed
+    )
 
     print(f"  Best Val Fixed-Share Hyperparams: {best_cfg}")
     p_te_fs, w_trace_te, exp_names = run_fixed_share_meta_predictor(

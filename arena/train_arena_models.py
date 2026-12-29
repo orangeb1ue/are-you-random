@@ -35,11 +35,15 @@ import torch
 import torch.nn.functional as F
 import xgboost as xgb
 import yaml
-from scipy.optimize import minimize
-from sklearn.metrics import log_loss
 from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader, TensorDataset
 
+from src.calibration import (
+    apply_temperature_scaling,
+    blend_probabilities,
+    fit_simplex_ensemble,
+    fit_temperature_scaling,
+)
 from src.data_loader import load_and_clean_dyads, load_and_clean_primary, save_json
 from src.deep_models import (
     CausalRNNModel,
@@ -53,44 +57,6 @@ from src.features import (
     z3_probs_to_absolute_probs,
 )
 from src.metrics import evaluate_predictions, normalize_probs
-
-
-def fit_temperature(probs: np.ndarray, y: np.ndarray) -> float:
-    p = normalize_probs(probs)
-    logits = np.log(p)
-
-    def nll(log_t: np.ndarray) -> float:
-        t = float(np.exp(log_t[0]))
-        s = logits / t
-        s -= s.max(axis=1, keepdims=True)
-        e = np.exp(s)
-        q = e / e.sum(axis=1, keepdims=True)
-        return float(log_loss(y, np.clip(q, 1e-6, 1.0 - 1e-6), labels=[0, 1, 2]))
-
-    res = minimize(nll, x0=[0.0], method="BFGS")
-    return float(np.exp(res.x[0]))
-
-
-def apply_temperature(probs: np.ndarray, temp: float) -> np.ndarray:
-    p = normalize_probs(probs)
-    logits = np.log(p) / temp
-    logits -= logits.max(axis=1, keepdims=True)
-    e = np.exp(logits)
-    return e / e.sum(axis=1, keepdims=True)
-
-
-def fit_simplex_weights(probs_list: list[np.ndarray], y: np.ndarray) -> np.ndarray:
-    k = len(probs_list)
-
-    def obj(raw_w: np.ndarray) -> float:
-        w = np.exp(raw_w - np.max(raw_w))
-        w = w / w.sum()
-        blend = sum(w[i] * probs_list[i] for i in range(k))
-        return float(log_loss(y, np.clip(blend, 1e-6, 1.0 - 1e-6), labels=[0, 1, 2]))
-
-    res = minimize(obj, x0=np.zeros(k), method="BFGS")
-    w = np.exp(res.x - np.max(res.x))
-    return w / w.sum()
 
 
 def train_resmlp_artifact(
@@ -428,10 +394,10 @@ def main() -> None:
     print("[6/6] Fitting Multi-Family Ensemble weights, temperature calibration & cohort prior bank...")
     ens_names = ["lgbm_z3", "xgb_z3", "resmlp_z3", "causal_gru_z3", "causal_gru_abs"]
     ens_val_probs = [p_va_lgb, p_va_xgb, p_va_mlp, p_va_gru_z3, p_va_gru_abs]
-    ens_w = fit_simplex_weights(ens_val_probs, y_va_abs)
-    p_va_ens = sum(w * p for w, p in zip(ens_w, ens_val_probs))
-    ens_temp = fit_temperature(p_va_ens, y_va_abs)
-    p_va_ens_cal = apply_temperature(p_va_ens, ens_temp)
+    ens_w = fit_simplex_ensemble(ens_val_probs, y_va_abs)
+    p_va_ens = blend_probabilities(ens_val_probs, ens_w)
+    ens_temp = fit_temperature_scaling(p_va_ens, y_va_abs)
+    p_va_ens_cal = apply_temperature_scaling(p_va_ens, ens_temp)
     metrics_summary["ensemble_z3_cal"] = log_eval("Multi-Family Ensemble (Cal)", p_va_ens_cal)
     print("  Ensemble Weights:", {k: round(float(v), 4) for k, v in zip(ens_names, ens_w)}, f"Temp={ens_temp:.4f}")
 
